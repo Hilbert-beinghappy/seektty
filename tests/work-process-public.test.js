@@ -17,7 +17,7 @@ import { TUI_BEHAVIOR_SETTINGS_NAMESPACE } from '../src/protocol.ts'
 
 const text = text => ({ type: 'text', text })
 const assistant = value => createAssistantMessage({ content: value, provider: 'synthetic', model: 'synthetic' })
-function fixture({ ended = true, reason = 'completed', isError = false, interleaved = false } = {}) {
+function fixture({ ended = true, reason = 'completed', isError = false, interleaved = false, toolName = 'bash' } = {}) {
   const ctx = new Context()
   const events = new ConversationEventRegistry(ctx), views = new ConversationViewRegistry(ctx)
   registerConversationNodes(ctx)
@@ -27,7 +27,7 @@ function fixture({ ended = true, reason = 'completed', isError = false, interlea
     ['turn/start', { turn: 1 }], ['user/message', createUserMessage({ content: [text('input-kept')], source: { kind: 'user' } }), 'append'],
     ['step/start', { turn: 1, step: 1 }],
     ['assistant/message', { turn: 1, step: 1, message: assistant([text('process-message')]) }, 'append'],
-    ['tool/call', { turn: 1, step: 1, callId, name: 'bash', arguments: '{"command":"synthetic-task"}' }],
+    ['tool/call', { turn: 1, step: 1, callId, name: toolName, arguments: '{"command":"synthetic-task"}' }],
     ['tool/result', { turn: 1, step: 1, message: createToolResultMessage({ callId, content: [text(isError ? 'error-kept' : 'tool-detail')], isError }) }, 'append'],
     ['step/end', { turn: 1, step: 1 }], ['step/start', { turn: 1, step: 2 }],
     ...(interleaved ? [['user/message', createUserMessage({ content: [text('interleaved-kept')], source: { kind: 'user' } }), 'append']] : []),
@@ -57,17 +57,65 @@ it.each(['compact', 'standard', 'detailed', 'verbose'])('public Transcript %s pr
     transcript.update(f.snapshot)
     const output = plain(transcript.render(100))
     expect(output).toContain('input-kept'); expect(output).toContain('final-answer-kept')
-    if (mode === 'verbose') expect(output).toContain('process-message')
+    expect(output).toContain('process-message')
+    if (mode === 'verbose') expect(output).toContain('tool-detail')
     else {
-      expect(output).not.toContain('process-message')
+      expect(output).not.toContain('tool-detail')
       const control = transcript.processControls().find(row => row.kind === 'turn')
       expect(control).toBeDefined(); expect(transcript.toggleProcess(control.id)).toBe(true)
       expect(transcript.processControls().some(row => row.kind === 'group')).toBe(true)
       const group = transcript.processControls().find(row => row.kind === 'group')
       expect(transcript.toggleProcess(group.id)).toBe(true)
-      expect(plain(transcript.render(100))).toContain('process-message')
+      expect(plain(transcript.render(100))).toContain('tool-detail')
       expect(transcript.controlHitRegions({ col: 0, row: 0, width: 100, height: 100 }).some(row => row.action.command === 'toggle-process')).toBe(true)
     }
+  } finally { transcript.dispose(); await f.ctx.fiber.dispose() }
+})
+it.each(['compact', 'standard', 'detailed'])('%s keeps every reply and has no empty disclosure in a reply-only Turn', async mode => {
+  const f = fixture()
+  try {
+    const inputs = f.inputs.filter(({ event }) => !event.type.startsWith('tool/'))
+      .map(input => input.event.type === 'assistant/message' && input.event.data.step === 2
+        ? { event: { ...input.event, data: { ...input.event.data, message: assistant([text('final-answer-kept')]) } } } : input)
+    f.assembler.replaceWindow(inputs, false); f.assembler.flush()
+    const chat = f.assembler.get('chat')
+    const layout = workProcessLayout(chat.order.map(key => chat.nodes.get(key)), nativeProcessSnapshot(chat), workProcessPolicy(mode), new Map(), new Set())
+    expect(layout.controls).toEqual([])
+    expect(layout.entries.filter(row => row.node?.kind === 'assistant-step').map(row => row.node.data.step)).toEqual([1, 2])
+  } finally { await f.ctx.fiber.dispose() }
+})
+it.each(['run_code', 'cua_run_code', 'bash'])('Verbose opens only published program calls, without overriding hidden tools: %s', async toolName => {
+  const f = fixture({ toolName }); const transcript = new Transcript(() => 100)
+  try {
+    const render = (tools, mode) => {
+      transcript.applyPresentationDefaults(tools, false, 200, 3, mode)
+      transcript.update(f.snapshot)
+      return plain(transcript.render(100))
+    }
+    expect(render('collapsed', undefined)).not.toContain('tool-detail')
+    expect(render('collapsed', 'verbose').includes('tool-detail')).toBe(toolName !== 'bash')
+    if (toolName !== 'bash') expect(transcript.pointerToggleTool('synthetic-display-call')).toBeUndefined()
+    expect(render('collapsed', undefined)).not.toContain('tool-detail')
+    expect(render('hidden', 'verbose')).not.toContain('tool-detail')
+    expect(render('expanded', 'verbose')).toContain('tool-detail')
+  } finally { transcript.dispose(); await f.ctx.fiber.dispose() }
+})
+it('folding mixed intermediate replies keeps text once and reasoning behind its process control', async () => {
+  const f = fixture(); const transcript = new Transcript(() => 100)
+  try {
+    const inputs = f.inputs.map(input => input.event.type === 'assistant/message' && input.event.data.step === 1
+      ? { event: { ...input.event, data: { ...input.event.data, message: assistant([{ type: 'reasoning', text: 'internal-detail' }, text('process-message')]) } } } : input)
+    f.assembler.replaceWindow(inputs, false); f.assembler.flush()
+    transcript.applyPresentationDefaults('expanded', true, 200, 3, 'compact')
+    transcript.update({ ...f.snapshot, chat: f.assembler.get('chat') })
+    const before = plain(transcript.render(100))
+    expect(before.match(/process-message/g)).toHaveLength(1)
+    expect(before).not.toContain('internal-detail')
+    transcript.toggleProcess(transcript.processControls().find(row => row.kind === 'turn').id)
+    transcript.toggleProcess(transcript.processControls().find(row => row.kind === 'group').id)
+    const after = plain(transcript.render(100))
+    expect(after.match(/process-message/g)).toHaveLength(1)
+    expect(after).toContain('internal-detail')
   } finally { transcript.dispose(); await f.ctx.fiber.dispose() }
 })
 it.each([{ reason: 'error' }, { reason: 'aborted' }, { interleaved: true }, { ended: false }, { isError: true }])('retains failed/live/interleaved evidence: %j', async options => {
@@ -118,15 +166,15 @@ it.each([false, true])('search reveals process content without changing stored d
     transcript.setNativeMode(native)
     transcript.applyPresentationDefaults('expanded', true, 200, 3, 'compact')
     transcript.update(f.snapshot)
-    expect(plain(transcript.render(100))).not.toContain('process-message')
+    expect(plain(transcript.render(100))).not.toContain('tool-detail')
     const before = transcript.snapshotPresentation()
     transcript.handleInput('/')
-    transcript.handleInput('process-message')
-    expect(plain(transcript.render(100))).toContain('process-message')
+    transcript.handleInput('tool-detail')
+    expect(plain(transcript.render(100))).toContain('tool-detail')
     expect(transcript.snapshotPresentation().processTurns).toEqual(before.processTurns)
     expect(transcript.snapshotPresentation().processGroups).toEqual(before.processGroups)
     expect(transcript.cancelSearch()).toBe(true)
-    expect(plain(transcript.render(100))).not.toContain('process-message')
+    expect(plain(transcript.render(100))).not.toContain('tool-detail')
     const turn = transcript.processControls().find(row => row.kind === 'turn')
     transcript.toggleProcess(turn.id)
     const group = transcript.processControls().find(row => row.kind === 'group')
@@ -135,7 +183,7 @@ it.each([false, true])('search reveals process content without changing stored d
     transcript.handleInput('/'); transcript.cancelSearch()
     expect(transcript.snapshotPresentation().processTurns).toEqual(opened.processTurns)
     expect(transcript.snapshotPresentation().processGroups).toEqual(opened.processGroups)
-    expect(plain(transcript.render(100))).toContain('process-message')
+    expect(plain(transcript.render(100))).toContain('tool-detail')
   } finally { transcript.dispose(); await f.ctx.fiber.dispose() }
 })
 it('retains an unknown native extension inside a folded completed process', async () => {

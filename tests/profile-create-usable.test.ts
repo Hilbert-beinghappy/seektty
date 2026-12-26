@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { DEFAULT_PROFILE_BUNDLES, writeProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import { writeProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import { DEFAULT_PROFILE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { describe, expect, it } from 'vitest'
 import { ProfilePluginManager } from '../src/host/profile-plugin-manager.ts'
 

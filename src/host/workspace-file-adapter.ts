@@ -1,7 +1,7 @@
-/** Exact published dsh-api-workspace-files 0.2.0-rc.2 contracts over the existing Gateway. */
+/** Exact published dsh-api-workspace-files 0.3.0-rc.5 contracts over the existing Gateway. */
 import type { InvocationDescriptor, TypertCodec, TypertLocalRegistry, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import type { TypertGateway } from '@deepseek-ai/dsh-api-gateway/types'
+import type { TerminalGateway } from './terminal-peer.ts'
 import type { HostFilePorts, HostFileMethod, HostFileStat, HostFileText, HostFileBytes, HostDirectory } from '../client/host-file-controller.ts'
 import { containedHostPath, HOST_FILE_READ_BOUNDARY, strictFileConfinementReason } from '../client/host-file-controller.ts'
 import { closeHostFileStream, HostFileStreamCleanupFailure } from '../client/host-file-stream-lifetime.ts'
@@ -53,7 +53,7 @@ export function nativeWorkspaceFileDescriptor(descriptor: InvocationDescriptor |
   } catch { return false }
 }
 export interface WorkspaceFileAdapterOptions {
-  readonly gateway: Pick<TypertGateway, 'invoke' | 'stream'>
+  readonly gateway: TerminalGateway
   local(): Pick<TypertLocalRegistry, 'get'> | undefined
   service(name: string): unknown
   /** Existing authenticated surface authorization; absent/unknown denies. Not a second permission engine. */
@@ -74,10 +74,10 @@ export function createWorkspaceFileAdapter(options: WorkspaceFileAdapterOptions)
     const authorization = options.authorize(method, sessionId)
     if (authorization?.available !== true) return { available: false, reason: authorization?.reason ?? 'Host file permission is not confirmed' }
     const descriptor = options.local()?.get(`workspaceFiles/${method}`)
-    if (!nativeWorkspaceFileDescriptor(descriptor, method)) return { available: false, reason: `Official rc.2 workspaceFiles/${method} descriptor is absent or unknown` }
+    if (!nativeWorkspaceFileDescriptor(descriptor, method)) return { available: false, reason: `Official rc.5 workspaceFiles/${method} descriptor is absent or unknown` }
     const service = options.service('workspaceFiles')
     if (service === null || typeof service !== 'object' || typeof Reflect.get(service, method) !== 'function') {
-      return { available: false, reason: `Official rc.2 workspaceFiles/${method} descriptor/service is absent or unknown` }
+      return { available: false, reason: `Official rc.5 workspaceFiles/${method} descriptor/service is absent or unknown` }
     }
     try { containedHostPath('', options.workspaceRoot(sessionId)) } catch (error) { return { available: false, reason: error instanceof Error ? error.message : String(error) } }
     if (method === 'read' || method === 'readBytes' || method === 'changes') {

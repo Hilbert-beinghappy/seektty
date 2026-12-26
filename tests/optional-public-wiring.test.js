@@ -13,12 +13,16 @@ function observable(value) {
   return { getSnapshot: () => value, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) },
     set: next => { value = next; for (const fn of [...listeners]) fn() }, listeners }
 }
+const peer = { id: 'optional-fixture' }
+function observation(id = 'synthetic-lead', events = []) {
+  return { header: { id }, cursor: events.length - 1, data: { readEvents: vi.fn(async () => events) }, [Symbol.dispose]: vi.fn() }
+}
 function fixture() {
-  const agent = { id: 'synthetic-member' }
+  const agent = { id: 'synthetic-member', session: { header: {} } }
   let live = agent
   let teamRoot = 'synthetic-lead'
   const execute = vi.fn(async () => ({ isError: false, value: { resources: [{ uri: 'fixture://one', name: 'One' }] }, content: [] }))
-  const journal = vi.fn(async () => ({ meta: { id: 'synthetic-lead' }, events: syntheticLeadJournal.events }))
+  const journal = vi.fn(async () => observation('synthetic-lead', syntheticLeadJournal.events))
   const invoke = vi.fn(async request => {
     if (request.namespace === 'userQuestions' && request.method === 'answer') return true
     if (request.method === 'catalog') return syntheticSchedules
@@ -27,19 +31,22 @@ function fixture() {
   })
   const services = {
     agents: { get: id => id === agent.id ? live : undefined, roots: () => live === undefined ? [] : [live] },
-    tools: { get: (_name, scope) => scope === agent ? {} : undefined, execute },
-    agentTeams: { membership: () => ({ ...syntheticTeamBoard.membership, root: { id: teamRoot } }), listMembers: () => syntheticTeamBoard.members, listTasks: () => syntheticTeamBoard.tasks },
-    sessionController: { inspect: journal }, schedule: { catalog() {}, list() {}, history() {}, update() {}, delete() {} },
+    tools: { get: (_name, scope) => scope === agent ? {} : undefined,
+      execute: async request => ({ results: [{ callId: request.calls[0].id, result: await execute(request) }], additionalContexts: [], concluded: false }) },
+    agentTeams: { isEnabled: () => true, listTasks: () => syntheticTeamBoard.tasks },
+    subagents: { rootOf: () => ({ id: teamRoot }), namesOf: () => ({ self: syntheticTeamBoard.membership.name }),
+      listDescendants: async () => [{ id: agent.id, kind: 'child', activity: 'running', path: syntheticTeamBoard.membership.name }] },
+    sessionQuery: { observeSession: journal }, schedule: { catalog() {}, list() {}, history() {}, edit() {} },
     typert: { local: { get: endpoint => endpoint.startsWith('schedule/') ? { namespace: 'schedule', method: endpoint.split('/')[1], service: 'schedule', invocation: { kind: 'direct' } } : undefined } },
   }
   const hostContext = { get: key => services[key], typertGateway: { invoke } }
-  const bridge = { ...createOptionalManagementPorts(hostContext), ...createContinuedQuestionPorts(hostContext) }
+  const bridge = { ...createOptionalManagementPorts(hostContext, peer), ...createContinuedQuestionPorts(hostContext, peer) }
   const sessionState = observable({ openState: 'open', running: false, pending: [] })
   const faces = new Map()
   const faceOf = key => { if (!faces.has(key)) faces.set(key, observable(undefined)); return faces.get(key) }
   const session = { getSnapshot: sessionState.getSnapshot, subscribe: sessionState.subscribe, projections: { faceOf } }
   const sessions = observable({ phase: 'ready', ids: ['synthetic-member', 'other'], current: agent.id, byId: { [agent.id]: { id: agent.id, cwd: '/fixture', running: false }, other: { id: 'other', cwd: '/fixture', running: false } } })
-  const description = observable({ version: '0.2.0-rc.2' })
+  const description = observable({ version: '0.3.0-rc.5' })
   const effects = []
   const events = new Map()
   const ctx = { sessions: { list: sessions, binding: () => ({ session }), subagentAddress: () => undefined },
@@ -53,10 +60,10 @@ function fixture() {
 }
 it('public /mcp resources reaches shared scoped ToolRuntime instead of a fabricated Remote', async () => {
   const f = fixture()
-  f.execute.mockImplementation(async request => ({ isError: false, content: [], value: request.name === 'read_mcp_resource' ? { contents: [{ uri: 'fixture://one', text: 'Native canonical resource' }] } : { resources: [{ uri: 'fixture://one', name: 'One' }] } }))
+  f.execute.mockImplementation(async request => ({ isError: false, content: [], value: request.calls[0].name === 'read_mcp_resource' ? { contents: [{ uri: 'fixture://one', text: 'Native canonical resource' }] } : { resources: [{ uri: 'fixture://one', name: 'One' }] } }))
   const script = scriptedOverlays(['resources', '0', 'read', undefined], ['synthetic'])
   await f.actions(script).execute('mcp', 'resources')
-  expect(f.execute.mock.calls.map(([r]) => r.name)).toEqual(['list_mcp_resources', 'read_mcp_resource'])
+  expect(f.execute.mock.calls.map(([r]) => r.calls[0].name)).toEqual(['list_mcp_resources', 'read_mcp_resource'])
   expect(f.execute.mock.calls.every(([r]) => r.agent === f.agent)).toBe(true)
   expect(script.details.some(row => row.content.includes('Native canonical resource'))).toBe(true)
   expect(f.invoke).not.toHaveBeenCalled()
@@ -65,7 +72,7 @@ it('public /mcp resources reaches shared scoped ToolRuntime instead of a fabrica
 it('public /team reads native membership and Lead journal with explicit partial coverage', async () => {
   const f = fixture(); const script = scriptedOverlays(['mailbox', undefined])
   await f.actions(script).execute('team', '')
-  expect(f.journal).toHaveBeenCalledWith('synthetic-lead', expect.any(AbortSignal))
+  expect(f.journal).toHaveBeenCalledWith('synthetic-lead', { signal: expect.any(AbortSignal), projectionMode: 'none' })
   expect(script.details[0].content).toContain('delivery-unobserved')
   expect(script.details[0].content).toContain('"complete": false')
   expect(f.execute).not.toHaveBeenCalled(); f.dispose()
@@ -74,7 +81,7 @@ it('public /schedules uses native catalog and history with the original Session 
   const f = fixture(); const script = scriptedOverlays(['0', 'history', undefined])
   await f.actions(script).execute('schedules', '')
   expect(f.invoke.mock.calls.map(([r]) => [r.namespace, r.method, r.args])).toEqual([
-    ['schedule', 'catalog', {}], ['schedule', 'history', { request: { sessionId: 'synthetic-other', id: 'schedule-daily', limit: 20 } }],
+    ['schedule', 'catalog', {}], ['schedule', 'history', { request: { id: 'schedule-daily', limit: 20 } }],
   ])
   expect(script.details[0].content).toContain('earlierRecordsUnavailable'); f.dispose()
 })
@@ -108,7 +115,7 @@ it('selection away and back invalidates in-flight resource observations and stal
 it('Team Lead membership change while journal is pending rejects the read', async () => {
   const f = fixture(); const pending = deferred(); f.journal.mockImplementation(() => pending.promise)
   const read = f.bridge.optionalViews.team('synthetic-member').readLeadJournal('synthetic-lead', freshSignal())
-  f.setRoot('another-lead'); pending.resolve({ meta: { id: 'synthetic-lead' }, events: [] })
+  f.setRoot('another-lead'); pending.resolve(observation())
   await expect(read).rejects.toThrow('Lead identity changed'); f.dispose()
 })
 
@@ -161,11 +168,11 @@ it('public /questions preserves queued duplicate guards across page close and re
     const controller = f.capabilities.continuedQuestions()
     const script = scriptedOverlays(['question:synthetic-call', 'answer', '0', 'custom', undefined], ['Synthetic answer'], [true])
     await f.actions(script).execute('questions', '')
-    expect(f.invoke).toHaveBeenCalledExactlyOnceWith({ namespace: 'userQuestions', method: 'answer', args: {
+    expect(f.invoke).toHaveBeenCalledExactlyOnceWith({ peer, namespace: 'userQuestions', method: 'answer', args: {
       agentId: f.agent.id, callId: 'synthetic-call', answer: syntheticContinuedAnswer,
     } })
     expect(controller.rows()[0].status).toBe('queued')
-    f.description.set(undefined); f.description.set({ version: '0.2.0-rc.2' })
+    f.description.set(undefined); f.description.set({ version: '0.3.0-rc.5' })
     expect(f.capabilities.continuedQuestions()).toBe(controller)
     await f.actions(scriptedOverlays(['question:synthetic-call', 'answer', undefined])).execute('questions', '')
     expect(f.invoke).toHaveBeenCalledOnce()
@@ -198,13 +205,16 @@ function cordisTeamFixture() {
   const agents = new Service(ctx, 'agents')
   agents.get = id => id === 'synthetic-member' ? agent : undefined
   const teams = new Service(ctx, 'agentTeams')
-  teams.membership = () => ({ root: { id: root } })
-  teams.listMembers = () => []
+  teams.isEnabled = () => true
+  const tree = new Service(ctx, 'subagents')
+  tree.rootOf = () => ({ id: root })
+  tree.namesOf = () => ({ self: 'member' })
+  tree.listDescendants = async () => []
   teams.listTasks = () => []
-  const controller = new Service(ctx, 'sessionController')
-  controller.inspect = vi.fn(async () => ({ meta: { id: 'synthetic-lead' }, events: [] }))
-  const bridge = createOptionalManagementPorts(ctx)
-  return { ctx, teams, controller, port: bridge.optionalViews.team('synthetic-member'),
+  const controller = new Service(ctx, 'sessionQuery')
+  controller.observeSession = vi.fn(async () => (observation()))
+  const bridge = createOptionalManagementPorts(ctx, peer)
+  return { ctx, teams, tree, controller, port: bridge.optionalViews.team('synthetic-member'),
     changeAgent: () => { agent = { id: 'synthetic-member' } },
     changeRoot: () => { root = 'another-lead' },
     replaceService: () => { ctx.set('agentTeams', new Service(replacementContext, 'agentTeams')) },
@@ -214,20 +224,51 @@ function cordisTeamFixture() {
 it('real Cordis contextual proxies retain native Team identity before and after journal inspection', async () => {
   const f = cordisTeamFixture()
   try {
+    const lease = observation()
+    f.controller.observeSession.mockResolvedValueOnce(lease)
     expect(f.ctx.get('agentTeams')).not.toBe(f.ctx.get('agentTeams'))
     expect(f.ctx.get('agentTeams')[symbols.original]).toBe(f.teams)
     await expect(f.port.readLeadJournal('synthetic-lead', freshSignal())).resolves.toEqual({ teamId: 'synthetic-lead', events: [], complete: false })
-    expect(f.controller.inspect).toHaveBeenCalledOnce()
+    expect(f.controller.observeSession).toHaveBeenCalledOnce()
+    expect(lease.data.readEvents).toHaveBeenCalledExactlyOnceWith(0, 0)
+    expect(lease[Symbol.dispose]).toHaveBeenCalledOnce()
+  } finally { await f.dispose() }
+})
+it('Team journal stops at the observed cursor even when the live Session advances', async () => {
+  const f = cordisTeamFixture()
+  try {
+    const events = [{ type: 'team/message/queued', seq: 0 }, { type: 'agent/private', seq: 1 }]
+    const lease = observation('synthetic-lead', events)
+    events.push({ type: 'team/message/queued', seq: 2 })
+    lease.data.readEvents.mockImplementation(async (from, end) => events.slice(from, end))
+    f.controller.observeSession.mockResolvedValueOnce(lease)
+    const journal = await f.port.readLeadJournal('synthetic-lead', freshSignal())
+    expect(journal.events).toEqual([events[0]])
+    expect(lease.data.readEvents).toHaveBeenCalledExactlyOnceWith(0, 2)
+    expect(lease[Symbol.dispose]).toHaveBeenCalledOnce()
+  } finally { await f.dispose() }
+})
+it.each(['agentTeams', 'subagents'])('Team board refuses replaced %s during descendant discovery even with the same Lead', async key => {
+  const f = cordisTeamFixture(); const pending = deferred()
+  try {
+    await expect(f.port.read(freshSignal())).resolves.toMatchObject({ membership: { id: 'synthetic-lead' } })
+    f.tree.listDescendants = () => pending.promise
+    f.teams.listTasks = vi.fn(() => [])
+    const read = f.port.read(freshSignal())
+    f.ctx.set(key, key === 'agentTeams' ? { isEnabled: () => true, listTasks: () => [] } : { rootOf: () => ({ id: 'synthetic-lead' }) })
+    pending.resolve([])
+    await expect(read).rejects.toThrow('Team scope changed')
+    expect(f.teams.listTasks).not.toHaveBeenCalled()
   } finally { await f.dispose() }
 })
 it.each(['changeAgent', 'replaceService', 'removeService', 'changeRoot'])('real Cordis Team journal rejects %s during inspection', async change => {
   const f = cordisTeamFixture(); const pending = deferred()
   try {
-    f.controller.inspect.mockImplementation(() => pending.promise)
+    f.controller.observeSession.mockImplementation(() => pending.promise)
     const read = f.port.readLeadJournal('synthetic-lead', freshSignal())
-    expect(f.controller.inspect).toHaveBeenCalledOnce()
+    expect(f.controller.observeSession).toHaveBeenCalledOnce()
     f[change]()
-    pending.resolve({ meta: { id: 'synthetic-lead' }, events: [] })
+    pending.resolve(observation())
     await expect(read).rejects.toThrow(change === 'changeRoot' ? 'Lead identity changed' : 'Team scope changed')
   } finally { await f.dispose() }
 })
@@ -236,8 +277,8 @@ it('real Cordis Team journal rejects cancellation and mismatched journal identit
   try {
     const abort = new AbortController(); abort.abort()
     await expect(f.port.readLeadJournal('synthetic-lead', abort.signal)).rejects.toThrow()
-    expect(f.controller.inspect).not.toHaveBeenCalled()
-    f.controller.inspect.mockResolvedValue({ meta: { id: 'another-lead' }, events: [] })
+    expect(f.controller.observeSession).not.toHaveBeenCalled()
+    f.controller.observeSession.mockResolvedValue(observation('another-lead'))
     await expect(f.port.readLeadJournal('synthetic-lead', freshSignal())).rejects.toThrow('journal identity mismatch')
   } finally { await f.dispose() }
 })

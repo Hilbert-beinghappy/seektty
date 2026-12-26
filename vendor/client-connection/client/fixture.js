@@ -6,8 +6,8 @@ import { isTokenDelta } from '@deepseek-ai/dsh-llm/assistant-stream';
 // prompt triggers a chunked streaming replay; cancel stops the replay; resident pending
 // approval/question requests exercise replay and composer takeover with stable rpcIds.
 import { createAssistantMessage, createToolResultMessage, createUserMessage, } from '@deepseek-ai/dsh-llm/message';
-import { CallId } from '@deepseek-ai/dsh-llm/brand';
-import { deriveEventMessage, foldSurface } from '@deepseek-ai/dsh-session/surface';
+import { CallId } from '@deepseek-ai/dsh-llm';
+import { deriveEventMessage, foldSurface } from '@deepseek-ai/dsh-session';
 import { AbstractApiClient, RpcId, SESSION_SEARCH_RESULT_LIMIT } from "./api.js";
 import { randomUuid } from "./random-uuid.js";
 /** The fake carrier mints like a real one (business code never mints). */

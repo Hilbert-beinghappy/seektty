@@ -5,7 +5,7 @@ import type { SessionAssistantStreamBaseline } from '@deepseek-ai/dsh-api-sessio
  * unary methods take the RpcRequest<P> narrow form and the impl echoes rpcId; everything
  * else references RequestPayload<'session.*'> / ResponseValue<'session.*'>.
  */
-import type { MessageId } from '@deepseek-ai/dsh-llm/brand';
+import type { MessageId } from '@deepseek-ai/dsh-llm';
 import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType } from '@deepseek-ai/dsh-attachment';
 import type { ContentBlock } from '@deepseek-ai/dsh-llm/types';
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types';
@@ -378,10 +378,10 @@ export interface SessionsApi {
             text?: string;
         };
     }>>;
-    /** Reads one durable image after proving that this session's log references its id. */
+    /** Read an image using its complete durable reference. */
     attachment(request: RpcRequest<{
         sessionId: SessionId;
-        attachmentId: AttachmentIdType;
+        attachment: ImageAttachmentRef;
     }>): Promise<RpcResponse<{
         attachment: ImageAttachmentRef;
         data: string;

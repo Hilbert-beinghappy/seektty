@@ -1,4 +1,4 @@
-/** Synthetic data shaped against npm rc.2 contracts; no real profiles/history/schedules/messages. */
+/** Synthetic data shaped against npm 0.3.0-rc.5 contracts; no real profiles/history/schedules/messages. */
 import type { OptionalViewScope, OptionalViewSource } from '../../src/client/optional-view-lifetime.ts'
 import type { TeamLeadJournal } from '../../src/client/team-view.ts'
 import type { ScheduleCatalogEntry } from '../../src/client/schedule-view.ts'
@@ -23,8 +23,8 @@ export const syntheticLeadJournal: TeamLeadJournal = { teamId: 'synthetic-lead',
   { seq: 3, type: 'team/message/queued', data: { version: 2, teamId: 'synthetic-lead', message: { id: 'message-2', senderId: 'synthetic-member', senderName: '研究 😀', targetId: 'synthetic-lead', content: [{ type: 'text', text: 'Synthetic pending payload' }] } } },
 ] }
 export const syntheticSchedules: readonly ScheduleCatalogEntry[] = [
-  { id: 'schedule-daily', sessionId: 'synthetic-other', kind: 'daily', title: '每日 synthetic', prompt: 'Synthetic reminder', time: '08:00:00.000', timeZone: 'Asia/Shanghai', scheduledAt: '2030-01-01T00:00:00.000Z', status: 'active' },
-  { id: 'schedule-ended', sessionId: 'synthetic-root', kind: 'after', title: 'Ended synthetic', prompt: 'Synthetic legacy reminder', afterSeconds: 60, scheduledAt: '2030-01-01T00:00:00.000Z', status: 'inactive', lastDelivery: { scheduledAt: '2030-01-01T00:00:00.000Z', deliveredAt: '2030-01-01T00:00:05.000Z', messageId: 'synthetic-delivery' } },
+  { id: 'schedule-daily', target: { kind: 'session', sessionId: 'synthetic-other' }, involvedSessionIds: ['synthetic-other'], updatedAt: '2029-12-01T00:00:00.000Z', kind: 'daily', title: '每日 synthetic', prompt: 'Synthetic reminder', time: '08:00:00.000', timeZone: 'Asia/Shanghai', scheduledAt: '2030-01-01T00:00:00.000Z', status: 'active' },
+  { id: 'schedule-ended', target: { kind: 'session', sessionId: 'synthetic-root' }, involvedSessionIds: ['synthetic-root'], kind: 'after', title: 'Ended synthetic', prompt: 'Synthetic legacy reminder', afterSeconds: 60, scheduledAt: '2030-01-01T00:00:00.000Z', status: 'ended', lastDelivery: { scheduledAt: '2030-01-01T00:00:00.000Z', deliveredAt: '2030-01-01T00:00:05.000Z', messageId: 'synthetic-delivery', targetSessionId: 'synthetic-root' } },
 ]
 export function scriptedOverlays(selections: readonly (string | undefined)[], inputs: readonly (string | undefined)[] = [], confirmations: readonly boolean[] = []) {
   const selects: SelectOverlayRequest[] = []; const details: DetailOverlayRequest[] = []; let selected = 0; let entered = 0; let confirmed = 0

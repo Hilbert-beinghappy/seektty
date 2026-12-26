@@ -57,6 +57,7 @@ export default defineConfig({
     'settings-welcome': 'src/host/settings/welcome.ts',
     'settings-marketplace': 'src/host/settings/marketplace.ts',
     bin: 'src/bin.ts',
+    'gvs-preload': 'src/gvs-preload.ts',
     'native-markdown-worker': 'src/client/native-markdown-worker.ts',
   },
   outDir: 'lib',

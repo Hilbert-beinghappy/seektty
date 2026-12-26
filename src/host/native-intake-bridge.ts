@@ -1,9 +1,10 @@
 /** Explicit published intake/account calls through the mounted native Gateway. */
 import type { Context } from '@deepseek-ai/cordis'
+import { terminalPeer } from './terminal-peer.ts'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { TuiManagementBridge } from '../protocol.ts'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { AccountView, AccountBalance } from '../client/account-handoff.ts'
 const ACCOUNT_METHODS = ['getState', 'getBalance', 'startSignIn', 'cancelSignIn', 'hasRunningAccountTasks', 'signOut'] as const
 
@@ -16,11 +17,11 @@ export function createNativeIntakePort(ctx: Context): Pick<TuiManagementBridge, 
   }
   const call = async <T>(namespace: string, method: string, args: Record<string, unknown>): Promise<RemoteResult<T>> => {
     if (!available(`${namespace}/${method}`)) throw new Error(`Current Host does not publish ${namespace}/${method}`)
-    return { ok: true, value: await ctx.typertGateway.invoke({ namespace, method, args }) as T }
+    return { ok: true, value: await ctx.typertGateway.invoke({ peer: terminalPeer(ctx), namespace, method, args }) as T }
   }
   return { intake: {
     available,
-    model: { session: { modelCatalog: () => call<ModelCatalog>('session', 'modelCatalog', {}) } },
+    model: { session: { modelCatalog: () => call<ModelCatalog>('models', 'catalog', {}) } },
     account: () => ACCOUNT_METHODS.every(name => available(`account/${name}`)) ? { account: {
       getState: () => call<AccountView>('account', 'getState', {}),
       getBalance: client => call<AccountBalance>('account', 'getBalance', { client }),

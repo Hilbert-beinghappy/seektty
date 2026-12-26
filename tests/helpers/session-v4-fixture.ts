@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { SessionId, SessionSeq, SessionLogOffset, SESSION_FORMAT_VERSION, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { SessionFollowFrame, SessionControlFrame, SessionProjectionBaseline, SessionPage } from '@deepseek-ai/dsh-api-session-controller'
+import type { SessionFollowFrame, SessionControlFrame, SessionProjectionBaseline, SessionEventsPage } from '@deepseek-ai/dsh-api-session-controller'
 
 /** Construct current messages with the published owner, without legacy result nesting. */
 export function sessionV4Fixture(isError = true) {
@@ -19,6 +19,6 @@ export function sessionV4Fixture(isError = true) {
   const records = events.map(event => ({ type: 'event' as const, event: { ...event, data: z.json().parse(event.data) } }))
   const snapshot = { type: 'snapshot', header: meta, cursor: 1, records, hasMore: false, projections } satisfies SessionFollowFrame
   const control = { type: 'baseline', value: { projections: { [id]: projections } } } satisfies SessionControlFrame
-  const page = { records, hasMore: false } satisfies SessionPage
+  const page = { cursor: 1, records, hasMore: false } satisfies SessionEventsPage
   return { id, events, snapshot, control, page, inspection: { meta, inheritedEventCount: SessionLogOffset(0), events } }
 }

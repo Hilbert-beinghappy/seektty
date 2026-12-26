@@ -259,7 +259,7 @@ export const imageAttachmentRefSchema = z.object({
 /** session.attachment request payload. */
 export const sessionAttachmentRequestSchema = z.object({
     sessionId: sessionIdSchema,
-    attachmentId: attachmentIdSchema,
+    attachment: imageAttachmentRefSchema,
 });
 /** session.attachment response value. */
 export const sessionAttachmentValueSchema = z.object({

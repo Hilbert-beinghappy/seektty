@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { TYPERT as files } from '@deepseek-ai/dsh-api-workspace-files/typert'
 import { TYPERT as session } from '@deepseek-ai/dsh-api-session-controller/typert'
 import { TYPERT as workspace } from '@deepseek-ai/dsh-api-workspace-controller/typert'
 import { TYPERT as settings } from '@deepseek-ai/dsh-api-settings-controller/typert'
@@ -7,14 +8,14 @@ import { TYPERT as goals } from '@deepseek-ai/dsh-goal/typert'
 import { TYPERT as llm } from '@deepseek-ai/dsh-llm/typert'
 import { dispatchTerminalRequest } from '../src/host/native-api-dispatch.ts'
 
-const descriptors = [session, workspace, settings, presets, goals, llm].flatMap(face => face.invocations)
+const descriptors = [session, files, workspace, settings, presets, goals, llm].flatMap(face => face.invocations)
 const ref = { id: 'goal', revision: 1 }
 const cases = [
   ['session.list', {}], ['session.create', {}], ['session.cancel', { sessionId: 's' }],
   ['session.prompt', { sessionId: 's', content: [{ type: 'text', text: 'fixture' }], mode: 'queue' }],
   ['session.rename', { sessionId: 's', title: 'fixture' }], ['session.fork', { sessionId: 's' }],
   ['session.search', { query: 'fixture' }], ['session.selectModel', { sessionId: 's', provider: 'p', model: 'm' }],
-  ['session.attachment', { sessionId: 's', attachmentId: 'a' }],
+  ['session.attachment', { sessionId: 's', attachment: { attachmentId: 'a', bytes: 8, mediaType: 'image/png', width: 1, height: 1 } }],
   ['session.updateQueue', { sessionId: 's', itemId: 'q', action: { kind: 'remove' } }],
   ['workspace.create', { path: '/fixture' }], ['workspace.rename', { workspaceId: 'w', title: 'fixture' }],
   ['workspace.delete', { workspaceId: 'w' }], ['workspace.insertBefore', { workspaceId: 'w' }],
@@ -34,7 +35,7 @@ const cases = [
   ...['pause', 'resume', 'complete', 'clear'].map(method => [`goal.${method}`, { sessionId: 's', ref }]),
 ]
 
-it.each(cases)('%s conforms to the actual installed 0.2.0-rc.2 generated Host descriptor', async (method, payload) => {
+it.each(cases)('%s conforms to the actual installed 0.3.0-rc.5 generated Host descriptor', async (method, payload) => {
   let calls = 0
   const gateway = { async invoke({ namespace, method: nativeMethod, args }) {
     calls++

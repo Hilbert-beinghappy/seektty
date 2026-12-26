@@ -95,6 +95,7 @@ export class ConnectionRpcRegistry {
    * @param endpoint - channel-relative endpoint.
    * @param payload - handler-owned request payload.
    * @param signal - caller cancellation signal.
+   * @param peer - local terminal lifetime supplied by the carrier.
    * @returns the existing RPC result envelope.
    */
   dispatch(
@@ -102,11 +103,12 @@ export class ConnectionRpcRegistry {
     endpoint: string,
     payload: unknown,
     signal: AbortSignal,
+    peer: Parameters<ConnectionRpcHandler>[3],
   ): Promise<RpcResult<unknown>> {
     const registration = this.resolve(channel, endpoint)
     if (registration === undefined) {
       throw new Error(`connection: no RPC handler for ${JSON.stringify(`${channel}/${endpoint}`)}`)
     }
-    return registration.handler(endpoint, payload, signal)
+    return registration.handler(endpoint, payload, signal, peer)
   }
 }

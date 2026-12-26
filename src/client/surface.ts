@@ -785,7 +785,7 @@ export async function startTuiSurface(options: TuiStartOptions): Promise<TuiSurf
       clearHoverPresentation()
       performanceProbe.markSnapshot()
       transcript.update(current.session.getSnapshot(), async (attachment) => {
-        const result = await current.session.readAttachment(attachment.attachmentId)
+        const result = await current.session.readAttachment(attachment)
         if (!result.ok) throw new Error(ui(
           `图片读取失败：${result.error.message}`,
           `Failed to load image: ${result.error.message}`,

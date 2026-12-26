@@ -1,13 +1,20 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-app-boot'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { DEFAULT_PROFILE_BUNDLES, PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { ProfilePluginManager } from '../src/host/profile-plugin-manager.ts'
+import { PluginMarketplace } from '../src/host/plugin-marketplace.ts'
+
+function profileHome() {
+  const home = mkdtempSync(join(tmpdir(), 'seektty-profile-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  return home
+}
 
 describe('profile plugin snapshot (task 5.3)', () => {
   it('reuses the same snapshot object until the Profile manifest changes', () => {
-    const home = mkdtempSync(join(tmpdir(), 'seektty-snapshot-'))
+    const home = profileHome()
     const manager = new ProfilePluginManager({
       profile: 'tui',
       installAnchor: home,
@@ -30,18 +37,44 @@ describe('profile plugin snapshot (task 5.3)', () => {
     const afterModules = manager.snapshot()
     expect(afterModules).not.toBe(afterLock)
   })
+
+  it.each([['!!js', true], ['!unknown', false]] as const)('uses the native %s tag policy before and after installation', async (tag, valid) => {
+    const home = profileHome()
+    const manager = new ProfilePluginManager({ profile: 'tui', installAnchor: home, home })
+    manager.ensureProfile()
+    const dir = join(manager.dir, 'node_modules', 'fixture-bundle')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 'fixture-bundle', version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    writeFileSync(join(dir, 'cordis.patch.yml'), `- id: tools\n  config:\n    mode: ${tag} process.env.DSH_TOOLS_MODE\n`)
+    writeFileSync(join(manager.dir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-tui', dependencies: { 'fixture-bundle': '1.0.0' },
+      dsh: { profile: { bundles: ['fixture-bundle'] } },
+    }))
+    const marketplace = new PluginMarketplace({ cwd: home, resolveCredential: async () => undefined })
+    expect((await marketplace.inspect(dir, [])).patchValid).toBe(valid)
+    expect(manager.snapshot().plugins[0]).toMatchObject({ name: 'fixture-bundle', bundle: true, patchValid: valid })
+  })
 })
 
-// New dsh templates carry lifecycle policy beside their bundle list.
 describe('native Profile template lifecycle', () => {
-  it('preserves the official template bundles when creating a Profile', () => {
-    const home = mkdtempSync(join(tmpdir(), 'seektty-template-'))
+  it.each(Object.entries(PROFILE_TEMPLATES))('preserves the official %s bundle order', (templateName, template) => {
+    const home = profileHome()
     const manager = new ProfilePluginManager({ profile: 'tui', installAnchor: home, home })
-    const templateName = Object.keys(PROFILE_TEMPLATES).find(name => name !== 'tui')!
-    const template = PROFILE_TEMPLATES[templateName]!
+    expect(manager.listProfiles()).toContainEqual(expect.objectContaining({ name: templateName, initialized: false }))
     manager.createProfile(templateName)
     const manifest = JSON.parse(readFileSync(join(home, 'profiles', templateName, 'package.json'), 'utf8'))
     expect(manifest.dsh.profile.bundles).toEqual(template.bundles)
     expect(manifest.dsh.profile).not.toHaveProperty('patchReload')
+  })
+
+  it('uses the native default for a custom profile on both first access and explicit creation', () => {
+    const home = profileHome()
+    const manager = new ProfilePluginManager({ profile: 'custom-first', installAnchor: home, home })
+    expect(manager.snapshot().bundles).toEqual(DEFAULT_PROFILE_BUNDLES)
+    const created = manager.createProfile('custom-second')
+    const manifest = JSON.parse(readFileSync(join(created.dir, 'package.json'), 'utf8'))
+    expect(manifest.dsh.profile.bundles).toEqual(DEFAULT_PROFILE_BUNDLES)
   })
 })

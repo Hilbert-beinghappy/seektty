@@ -8,7 +8,7 @@ export interface ConnectionRpcHandlerOptions {
     readonly authority: ConnectionRpcAuthority;
 }
 /** Handler invoked after Connection has decoded the transport envelope. */
-export type ConnectionRpcHandler = (endpoint: string, payload: unknown, signal: AbortSignal) => Promise<RpcResult<unknown>>;
+export type ConnectionRpcHandler = (endpoint: string, payload: unknown, signal: AbortSignal, peer: import('@deepseek-ai/dsh-typert-protocol').PeerScope) => Promise<RpcResult<unknown>>;
 /** Synchronous ownership test for one endpoint on a shared RPC channel. */
 export type ConnectionRpcEndpointMatcher = (endpoint: string) => boolean;
 /** Host registry for logical RPC channels carried by the current transport. */
@@ -33,6 +33,8 @@ export interface HostConnectionRpc {
 }
 /** Host `ctx.connection` shape consumed by transport-independent adapters. */
 export interface HostConnectionHandle {
+    /** Official 0.3 Host connection factory for the local in-process terminal. */
+    createPeer(options: { readonly principal: import('@deepseek-ai/dsh-typert-protocol').Principal; readonly interactions?: 'answer' | 'none' }): import('@deepseek-ai/dsh-typert-protocol').PeerScope;
     /** Generic RPC channel registry. */
     readonly rpc: HostConnectionRpc;
 }

@@ -8,8 +8,8 @@ export interface DshCompatibility {
 export const PACKAGE_NAME = 'seektty'
 export const PACKAGE_VERSION = '1.3.0'
 export const DSH_COMPATIBILITY: DshCompatibility = {
-  minimum: '0.2.0-rc.2',
-  tested: '0.2.0-rc.2',
+  minimum: '0.3.0-rc.5',
+  tested: '0.3.0-rc.5',
 }
 
 /** Retained terminal adapters are audited against one published Host contract. */

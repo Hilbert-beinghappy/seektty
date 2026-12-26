@@ -1,10 +1,11 @@
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import { TYPERT } from '@deepseek-ai/dsh-client-file-upload/typert'
-import { TYPERT as SESSION } from '@deepseek-ai/dsh-api-session-controller/typert'
+import { TYPERT as REFERENCES } from '@deepseek-ai/dsh-file-reference/typert'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { nativePeer } from './helpers/native-peer.ts'
 import { createFileReceiptPort, type FileReceiptScope } from '../src/host/file-receipt-bridge.ts'
 
 const id = 'file-fixture' as SessionId
@@ -13,24 +14,29 @@ const request = { data: 'YWJjZA==', name: 'voice.mp3' }
 function fixture(timeout = 100) {
   let scope: FileReceiptScope | undefined = { sessionId: id, generation: 7, ready: true, files: true }
   const descriptors = new Map([...(TYPERT as { invocations: readonly InvocationDescriptor[] }).invocations,
-    ...(SESSION as { invocations: readonly InvocationDescriptor[] }).invocations].map(row => [`${row.namespace}/${row.method}`, row]))
+    ...(REFERENCES as { invocations: readonly InvocationDescriptor[] }).invocations].map(row => [`${row.namespace}/${row.method}`, row]))
   const invoke = vi.fn(async ({ namespace }: { namespace: string }) => namespace === 'fileUploads' ? receipt : [{ path: '目录/my file', kind: 'file' }])
   const services: Record<string, unknown> = { typert: { local: { get: (endpoint: string) => descriptors.get(endpoint) } },
-    typertGateway: { invoke }, fileUploads: { upload() {} }, sessionFileReferences: { list() {} } }
-  const ctx = { get: (key: string) => services[key], typertGateway: services.typertGateway } as unknown as Context
+    typertGateway: { invoke }, fileUploads: { upload() {} }, fileReferences: { remoteList() {} } }
+  const host = new Context()
+  onTestFinished(() => host.fiber.dispose())
+  const peer = nativePeer(host)
+  const createPeer = vi.fn(() => peer)
+  const ctx = { get: (key: string) => services[key], typertGateway: services.typertGateway, connection: { createPeer } } as unknown as Context
   const port = createFileReceiptPort(ctx, scope, () => scope, timeout)
-  return { port, invoke, descriptors, services, setScope: (value: FileReceiptScope | undefined) => { scope = value },
+  return { port, invoke, peer, createPeer, descriptors, services, setScope: (value: FileReceiptScope | undefined) => { scope = value },
     scope: () => scope! }
 }
 
-describe('published file receipt Host port (dsh 0.2.0-rc.2)', () => {
+describe('published file receipt Host port (dsh 0.3.0-rc.5)', () => {
   it('uses the exact official namespace/wire arguments and wraps decoded business values', async () => {
     const f = fixture()
     expect(f.port.gate('upload')).toEqual({ available: true })
     expect(await f.port.remote.fileUploads!.upload(id, request)).toEqual({ ok: true, value: receipt })
-    expect(f.invoke).toHaveBeenCalledWith({ namespace: 'fileUploads', method: 'upload', args: { agentId: id, request }, signal: expect.any(AbortSignal) })
+    expect(f.invoke).toHaveBeenCalledWith({ peer: f.peer, namespace: 'fileUploads', method: 'upload', args: { agentId: id, request }, signal: expect.any(AbortSignal) })
     expect(await f.port.remote.fileReferences!.list(id, '目录')).toEqual({ ok: true, value: [{ path: '目录/my file', kind: 'file' }] })
-    expect(f.invoke).toHaveBeenLastCalledWith({ namespace: 'fileReferences', method: 'list', args: { agentId: id, query: '目录' }, signal: expect.any(AbortSignal) })
+    expect(f.invoke).toHaveBeenLastCalledWith({ peer: f.peer, namespace: 'fileReferences', method: 'list', args: { agentId: id, query: '目录' }, signal: expect.any(AbortSignal) })
+    expect(f.createPeer).toHaveBeenCalledExactlyOnceWith({ principal: { kind: 'owner' } })
   })
   it.each([undefined, false])('rejects unconfirmed Files=%s but preserves path-only reference lookup', async files => {
     const f = fixture(); const { files: _files, ...rest } = f.scope()
@@ -56,9 +62,9 @@ describe('published file receipt Host port (dsh 0.2.0-rc.2)', () => {
     await expect(f.port.remote.fileUploads!.upload(id, request)).rejects.toThrow()
     expect(f.invoke).not.toHaveBeenCalled()
   })
-  it('requires the actual sessionFileReferences service, not a similarly named resolver', () => {
-    const f = fixture(); delete f.services.sessionFileReferences
-    f.services.fileReferences = { list() {} }; f.services.sessionReferenceResolver = { candidates() {} }
+  it('requires fileReferences.remoteList even if legacy resolvers are present', () => {
+    const f = fixture()
+    f.services.fileReferences = { list() {} }; f.services.sessionFileReferences = { list() {} }
     expect(f.port.gate('references').available).toBe(false)
   })
   it('rejects invalid published inputs and foreign Session IDs without invocation', async () => {

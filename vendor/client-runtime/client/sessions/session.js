@@ -222,11 +222,11 @@ export class Session {
      * @param attachmentId - opaque id found in the folded session log.
      * @returns the authenticated reference and decoded bytes.
      */
-    async readAttachment(attachmentId) {
+    async readAttachment(attachment) {
         try {
             const result = (await this.api.sessions.attachment({
                 sessionId: this.sessionId,
-                attachmentId,
+                attachment,
             })).result;
             if (!result.ok)
                 return result;

@@ -1,4 +1,4 @@
-/** Continued timed question recovery, exactly dsh-user-questions 0.2.0-rc.2. */
+/** Continued timed question recovery, exactly dsh-user-questions 0.3.0-rc.5. */
 import { z } from 'zod'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'

@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [22.x, 24.x]
+        node: [24.x, 26.x]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +91,7 @@ jobs:
       - name: GVS disabled · full official dsh lifecycle
         run: pnpm test:pnpm11-layout false .artifacts
 
-      - name: GVS enabled · positive boot or exact known-failure diagnosis
+      - name: GVS enabled · require launcher boot and both Profile layouts
         run: pnpm test:pnpm11-layout true .artifacts
 
   launcher-windows:
@@ -108,14 +108,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Launcher and package contract tests
-        run: pnpm exec vitest run tests/launcher.test.ts tests/package-contract.test.ts
+        run: pnpm exec vitest run tests/launcher.test.ts tests/package-contract.test.ts tests/gvs-preload.test.js
 
       - name: Build
         run: pnpm run build

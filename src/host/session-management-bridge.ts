@@ -5,12 +5,13 @@ import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { WorkspaceBaseline, WorkspaceFollowFrame } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { TuiManagementBridge } from '../protocol.ts'
 import { createWorkspaceFileAdapter } from './workspace-file-adapter.ts'
+import { terminalGateway } from './terminal-peer.ts'
 import { observeManagement } from '../client/management-lifetime.ts'
 import { containedHostPath } from '../client/host-file-controller.ts'
 import { mountedArtifactReviewReader, publishedSessionManagementMethods } from './session-management-support.ts'
 
 export function workspaceBrowserFrame(state: WorkspaceBaseline | undefined, frame: WorkspaceFollowFrame): WorkspaceBaseline | undefined {
-  if (frame.type === 'baseline') return frame.value
+  if (frame.type === 'baseline' || frame.type === 'replace') return frame.value
   if (state === undefined) return undefined
   if (frame.type === 'pinned') return { ...state, pinnedSessionIds: frame.pinnedSessionIds }
   if (frame.type === 'archived') return { ...state, archivedSessionIds: frame.archivedSessionIds }
@@ -27,18 +28,28 @@ export function createSessionManagementPorts(ctx: Context): Pick<TuiManagementBr
   const service = (key: string): unknown => ctx.get(key as never)
   const local = () => ctx.get('typert')?.local
   const original = (value: unknown): unknown => typeof value === 'object' && value !== null ? Reflect.get(value, symbols.original) ?? value : value
-  const roots = new Map<string, { path: string; cwd: string; fs: unknown; files: unknown; gateway: unknown; lookup: unknown; liveCwd: unknown }>()
+  const roots = new Map<string, { path: string; fs: unknown; files: unknown; gateway: unknown; lookup: unknown; liveCwd: string | undefined }>()
   const scopeLookup = () => {
     const lookup = ctx.get('typert')?.lookups.get('workspaceFileScope')
     return lookup?.parameter === 'workspaceFileScope' && lookup.wire === 'workspaceFileScopeId'
       && lookup.hostTypeSymbol === '@deepseek-ai/dsh-api-workspace-files#WorkspaceFileScope'
       && lookup.wireTypeSymbol === '@deepseek-ai/dsh-session/types#SessionId' ? lookup : undefined
   }
-  const liveCwd = (id: string) => ctx.get('sessions')?.get(id as never)?.header.cwd
+  // Match the live workspaceFileScope lookup. A working-directory change can
+  // move the effective workspace without changing the Session's original cwd.
+  const liveCwd = (id: string) => {
+    const session = ctx.get('sessions')?.get(id as never)
+    if (session === undefined) return undefined
+    const policy = ctx.get('sandboxPolicy')
+    if (policy === undefined) throw new Error('Native Host workspace policy is unavailable')
+    return policy.resolve({ session }).workspaceRoot
+  }
   const workspaceRoot = (id: string): string | undefined => {
     const root = roots.get(id)
-    return root !== undefined && root.fs === original(service('fs')) && root.files === original(service('workspaceFiles'))
-      && root.gateway === original(service('typertGateway')) && root.lookup === scopeLookup() && root.liveCwd === liveCwd(id) ? root.path : undefined
+    if (root === undefined || root.fs !== original(service('fs')) || root.files !== original(service('workspaceFiles'))
+      || root.gateway !== original(service('typertGateway')) || root.lookup !== scopeLookup()) return undefined
+    // A policy rejection invalidates the cached capability. Explicit preparation reports the cause.
+    try { return root.liveCwd === liveCwd(id) ? root.path : undefined } catch { return undefined }
   }
   const prepareRootWork = async (id: string, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted()
@@ -49,21 +60,20 @@ export function createSessionManagementPorts(ctx: Context): Pick<TuiManagementBr
       if (typeof value !== 'object' || value === null || Reflect.get(value, 'sessionId') !== id || typeof Reflect.get(value, 'workspaceRoot') !== 'string') throw new Error('Native Session file scope is unavailable')
       return Reflect.get(value, 'workspaceRoot') as string
     }
-    const cwd = await readScope(), headerCwd = liveCwd(id)
+    const cwd = await readScope(), currentCwd = liveCwd(id)
     // Resolve inside the Host filesystem execution world. No client realpath or Agent activation.
     const target = await fs.resolve(cwd, { signal }), path = fs.processPath(target)
     containedHostPath('', path)
     signal.throwIfAborted()
     if (scopeLookup() !== lookup || original(ctx.get('fs')) !== original(fs) || original(service('workspaceFiles')) !== files
-      || original(service('typertGateway')) !== gateway || headerCwd !== liveCwd(id) || await readScope() !== cwd) throw new Error('Host file scope changed while resolving its root')
+      || original(service('typertGateway')) !== gateway || currentCwd !== liveCwd(id) || await readScope() !== cwd) throw new Error('Host file scope changed while resolving its root')
     signal.throwIfAborted()
-    roots.set(id, { path, cwd, fs: original(fs), files, gateway, lookup, liveCwd: headerCwd }); notify()
+    roots.set(id, { path, fs: original(fs), files, gateway, lookup, liveCwd: currentCwd }); notify()
   }
   const prepareRoot = (id: string, signal: AbortSignal) => observeManagement(prepareRootWork(id, signal), signal)
-  const nativeFiles = createWorkspaceFileAdapter({ gateway: ctx.typertGateway, local, service, workspaceRoot,
-    // This same-process bridge is the mounted native operator surface. Gateway resolves
-    // its OperatorPeer and file-scope lookup; filesystem providers retain actual authority.
-    // Tool approval is not a fabricated permission for these Agentless file Remote methods.
+  const nativeFiles = createWorkspaceFileAdapter({ gateway: terminalGateway(ctx), local, service, workspaceRoot,
+    // The Gateway validates the terminal Peer and resolves the file scope.
+    // The Host filesystem provider enforces access to the workspace.
     authorize: (_method, id) => ({ available: workspaceRoot(id) !== undefined && ctx.get('typertGateway') !== undefined,
       reason: 'Confirmed native operator file scope/root is unavailable' }),
   })

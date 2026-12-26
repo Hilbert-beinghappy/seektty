@@ -44,6 +44,7 @@ import { exportSession, sessionExportSource, readSessionConversation } from './s
 import { readPrivacySnapshot } from './privacy.ts'
 import { createSessionManagementPorts } from './session-management-bridge.ts'
 import { createOptionalManagementPorts } from './optional-management-bridge.ts'
+import { terminalPeer } from './terminal-peer.ts'
 import { createWavSpeechPort } from './wav-speech-port.ts'
 import { createNativeIntakePort } from './native-intake-bridge.ts'
 import { createFileIntakeManagement } from './file-intake-management.ts'
@@ -635,11 +636,11 @@ export function createTuiManagementBridge(ctx: Context, cwd: string): TuiManagem
   return {
     ...createSessionManagementPorts(ctx),
     ...(terminalExtensions === undefined ? {} : { terminalExtensions }),
-    ...createOptionalManagementPorts(ctx),
+    ...createOptionalManagementPorts(ctx, terminalPeer(ctx)),
     ...createNativeIntakePort(ctx),
     wavSpeech: { forScope: (scope, current) => createWavSpeechPort(ctx, scope, current) },
     ...createFileIntakeManagement(ctx),
-    ...createContinuedQuestionPorts(ctx),
+    ...createContinuedQuestionPorts(ctx, terminalPeer(ctx)),
     privacy: { snapshot: () => Promise.resolve(readPrivacySnapshot(ctx)) },
     sessionExport: {
       download: downloadSessionLog,

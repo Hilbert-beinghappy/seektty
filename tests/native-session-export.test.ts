@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { SessionId, SessionSeq, SessionLogOffset, SESSION_FORMAT_VERSION, type SessionEvent } from '@deepseek-ai/dsh-session'
-import { MessageId } from '@deepseek-ai/dsh-llm/brand'
+import { MessageId } from '@deepseek-ai/dsh-llm'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
-import { readSessionConversation, type SessionExportSource } from '../src/host/session-export.ts'
+import { readSessionConversation, sessionExportSource, type SessionExportSource } from '../src/host/session-export.ts'
 import { conversationMarkdown } from '../src/client/conversation-markdown.ts'
 
 function fixture() {
@@ -19,6 +20,42 @@ function fixture() {
 }
 
 describe('native logical Session export', () => {
+  it('reads one detached session-query snapshot and preserves inherited history', async () => {
+    const ctx = new Context()
+    const { signal, events } = fixture()
+    const id = SessionId('fork')
+    const session = { version: SESSION_FORMAT_VERSION, id, createdAt: 1, isSeeded: true } as const
+    const inheritedEventCount = SessionLogOffset(1)
+    const readSession = vi.fn<Context['sessionQuery']['readSession']>(async () => ({ session, inheritedEventCount, events }))
+    ctx.provide('sessionQuery')
+    ctx.set('sessionQuery', { readSession })
+    try {
+      expect(await sessionExportSource(ctx).inspect(id, signal)).toEqual({ meta: session, inheritedEventCount, events })
+      expect(readSession).toHaveBeenCalledExactlyOnceWith(id)
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('rejects a cancelled query or mismatched header before acquiring a presenter', async () => {
+    const ctx = new Context()
+    const { signal, events } = fixture()
+    const controller = new AbortController()
+    const session = { version: SESSION_FORMAT_VERSION, id: SessionId('other'), createdAt: 1, isSeeded: false } as const
+    const readSession = vi.fn<Context['sessionQuery']['readSession']>(async () => ({
+      session, inheritedEventCount: SessionLogOffset(0), events,
+    }))
+    ctx.provide('sessionQuery')
+    ctx.set('sessionQuery', { readSession })
+    const source = sessionExportSource(ctx)
+    const presenter = vi.spyOn(source, 'presenter')
+    try {
+      const pending = readSessionConversation(source, 'root', controller.signal)
+      controller.abort(new Error('cancelled during query'))
+      await expect(pending).rejects.toThrow('cancelled during query')
+      await expect(readSessionConversation(source, 'root', signal)).rejects.toThrow('Session export identity mismatch')
+      expect(presenter).not.toHaveBeenCalled()
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('reads a complete authoritative conversation without a legacy ZIP parser', async () => {
     const f = fixture()
     const snapshot = await readSessionConversation(f.source, 'root', f.signal)

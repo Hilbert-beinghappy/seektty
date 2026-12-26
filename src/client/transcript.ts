@@ -125,6 +125,7 @@ export type ToolVisibility = 'collapsed' | 'expanded' | 'hidden'
 
 interface TranscriptPreferences {
   readonly tools: ToolVisibility
+  readonly programCallsOpen?: boolean
   readonly reasoning: boolean
   readonly toolOutputLineLimit: number
   readonly diffContextLines: number
@@ -994,7 +995,10 @@ function toolBlockRows(
 ): TranscriptRow[] {
   const prefix = depth === 0 ? '◆ ' : `${'  '.repeat(depth)}↳ `
   const key = callKey(block, cardKey)
-  const expanded = toolCardExpanded(preferences, key)
+  // dsh-client-ui-tool classifies these exact wire names as program calls.
+  const name = 'kind' in block ? block.call?.name : block.name
+  const pinned = preferences.programCallsOpen === true && (name === 'run_code' || name === 'cua_run_code')
+  const expanded = pinned || toolCardExpanded(preferences, key)
   const title = toolTitle(block)
   const titleStart = stripCopyDecorations(`${toolFocusMark(preferences, key)}${prefix}`).length
   const presentations: FetchTitlePresentation[] = [
@@ -1013,7 +1017,7 @@ function toolBlockRows(
       {
         format: 'plain',
         text: `${toolFocusMark(preferences, key)}${prefix}${color.accent(toolTitle(block))}${failed ? ` · ${color.danger(ui('失败', 'Failed'))}` : ''}${duration}`,
-        ...(depth === 0 && key !== undefined ? { toolKey: key } : {}),
+        ...(depth === 0 && !pinned && key !== undefined ? { toolKey: key } : {}),
         ...titleMetadata,
       },
       ...details.map(detail => detailRow(foldDetail(detail, preferences.toolOutputLineLimit), depth)),
@@ -1027,7 +1031,7 @@ function toolBlockRows(
       text: `${toolFocusMark(preferences, key)}${prefix}${color.accent(toolTitle(block))}`,
       pulse: 'marker',
       liveDurationSince: block.time,
-      ...(depth === 0 && key !== undefined ? { toolKey: key } : {}),
+      ...(depth === 0 && !pinned && key !== undefined ? { toolKey: key } : {}),
       ...titleMetadata,
     },
     ...details.map(detail => detailRow(foldDetail(detail, preferences.toolOutputLineLimit), depth)),
@@ -1182,6 +1186,7 @@ function nodeFingerprint(
   const toolKey = tool === undefined ? node.key : callKey(tool, node.key) ?? node.key
   const presentation = structuralToken({
     tools: preferences.tools,
+    programCallsOpen: tool !== undefined && preferences.programCallsOpen,
     reasoning: preferences.reasoning,
     toolOutputLineLimit: preferences.toolOutputLineLimit,
     diffContextLines: preferences.diffContextLines,
@@ -2501,8 +2506,10 @@ export class Transcript implements Component, Focusable {
     if (this.search === undefined) this.searchIndex = undefined
     this.hasMore = snapshot.hasMore
     this.loadingOlder = snapshot.loadingOlder
+    const policy = this.workProcessMode === undefined ? undefined : workProcessPolicy(this.workProcessMode)
     const preferences: TranscriptPreferences = {
       tools: this.toolVisibility,
+      programCallsOpen: policy?.programCallsOpen ?? false,
       reasoning: this.reasoningVisible,
       toolOutputLineLimit: this.toolOutputLineLimit,
       diffContextLines: this.diffContextLines,
@@ -2522,8 +2529,7 @@ export class Transcript implements Component, Focusable {
       }
       return node === undefined || node.visibility !== 'visible' ? [] : [node]
     })
-    const process = workProcessLayout(visibleNodes, nativeProcessSnapshot(snapshot.chat),
-      this.workProcessMode === undefined ? undefined : workProcessPolicy(this.workProcessMode),
+    const process = workProcessLayout(visibleNodes, nativeProcessSnapshot(snapshot.chat), policy,
       this.processTurns, this.processGroups, this.search !== undefined)
     this.currentProcessControls = process.controls
     if (this.nativeTailEnabled) {
@@ -2688,6 +2694,7 @@ export class Transcript implements Component, Focusable {
         take(`__running__:${call.callId}`, JSON.stringify({
           call,
           tools: preferences.tools,
+          programCallsOpen: preferences.programCallsOpen,
           reasoning: preferences.reasoning,
           toolOutputLineLimit: preferences.toolOutputLineLimit,
           diffContextLines: preferences.diffContextLines,

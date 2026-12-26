@@ -3,6 +3,7 @@
 // Opt-in, packaged native API acceptance. All model traffic stays on loopback;
 // no personal DSH_HOME, credentials or existing workspace files are read.
 // DSH_BIN=official shim DSH_ENTRY=official lib/bin.js SEEKTTY_SPEC=candidate.tgz
+// Pass --gvs-preload <path> to load the candidate's resolver in a GVS host.
 // Evidence remains in the printed temporary directory, including on failure.
 import assert from 'node:assert/strict'
 import { messagesFixtureReply } from './helpers/messages-fixture.mjs'
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 import crossSpawn from 'cross-spawn'
 import { spawn } from 'node-pty'
 import xterm from '@xterm/headless'
@@ -22,12 +24,18 @@ import { releaseExitedPty } from './helpers/exited-pty.mjs'
 
 const { Terminal } = xterm
 
+const { values } = parseArgs({ options: { 'gvs-preload': { type: 'string' } } })
+const preload = values['gvs-preload']
 const { DSH_BIN, DSH_ENTRY, SEEKTTY_SPEC } = process.env
 assert(DSH_BIN && DSH_ENTRY && SEEKTTY_SPEC, 'Set DSH_BIN, DSH_ENTRY and SEEKTTY_SPEC')
 const stock = verifyStockDsh(DSH_BIN)
 assert.equal(realpathSync(DSH_ENTRY), realpathSync(stock.entry), 'DSH_ENTRY must identify the verified official CLI behind DSH_BIN')
 const officialRequire = createRequire(realpathSync(DSH_ENTRY))
-const exportRequire = createRequire(officialRequire.resolve('@deepseek-ai/dsh-session-log-export'))
+// Follow declared dependencies. A pnpm global virtual store does not hoist
+// transitive packages into the CLI's own node_modules.
+const baseRequire = createRequire(officialRequire.resolve('@deepseek-ai/dsh-base'))
+const webRequire = createRequire(officialRequire.resolve('@deepseek-ai/dsh-web-app'))
+const exportRequire = createRequire(webRequire.resolve('@deepseek-ai/dsh-session-log-export'))
 const { unzipSync, strFromU8 } = exportRequire('fflate')
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'seektty-native-acceptance-')))
 const home = join(root, 'home')
@@ -55,6 +63,7 @@ const env = Object.fromEntries(['PATH', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL',
   .filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]))
 Object.assign(env, {
   DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', SEEKTTY_UPDATE: 'off',
+  ...(preload === undefined ? {} : { NODE_OPTIONS: `--import=${pathToFileURL(realpathSync(preload)).href}` }),
   SEEKTTY_NATIVE_FIXTURE_KEY: 'fixture-only-not-a-real-key', TERM: 'xterm-256color',
 })
 const pnpmEntry = process.env.SEEKTTY_PNPM_ENTRY
@@ -82,7 +91,7 @@ const scenarios = [
   ['native approval service fixture', 'LOCAL_APPROVAL_DONE'],
   ['subagent tool fixture', 'LOCAL_SUBAGENT_DONE'],
   ['image attachment fixture', 'LOCAL_IMAGE_DONE'],
-  ['Return LOCAL_CHILD_FIXTURE', 'LOCAL_CHILD_FIXTURE'],
+  ['Reply to the child fixture', 'LOCAL_CHILD_FIXTURE'],
   ['resume fixture', 'LOCAL_RESUME_DONE'],
 ]
 const server = createServer(async (req, res) => {
@@ -107,8 +116,14 @@ const server = createServer(async (req, res) => {
     const userText = JSON.stringify(data.messages?.[lastUserIndex]?.content ?? '')
     const results = data.messages?.slice(lastUserIndex + 1).flatMap(message => message.role === 'tool' ? [message] : Array.isArray(message.content) ? message.content.filter(block => block.type === 'tool_result') : []) ?? []
     const scenario = scenarios.find(([prompt]) => userText.includes(prompt))
+    // rc.5 acknowledges the launch first and delivers the child output on a
+    // later parent turn. The output marker never appears in the launch prompt.
+    const parent = scenario?.[0] === 'subagent tool fixture'
+    const childDelivered = parent && data.messages.slice(lastUserIndex + 1).some(message =>
+      message.role !== 'assistant' && JSON.stringify(message.content ?? '').includes('LOCAL_CHILD_FIXTURE'))
     const slow = userText.includes('cancel fixture')
     const record = { n, model: data.model, stream: data.stream, messages: data.messages?.length, scenario: slow ? 'cancel fixture' : scenario?.[0] ?? 'title', image: userText.includes('image_url') || userText.includes('file-local-fixture') || userText.includes('base64') }
+    if (childDelivered) record.childDelivered = true
     requests.push(record)
     appendFileSync(join(root, 'requests.jsonl'), JSON.stringify(record) + '\n')
     if (results.length) {
@@ -121,9 +136,10 @@ const server = createServer(async (req, res) => {
       if (userText.includes('write tool fixture')) tool = { name: 'write', arguments: { file_path: 'native-tool-output.txt', content: 'NATIVE_TOOL_FILE_CONTENT\n' } }
       if (userText.includes('question tool fixture')) tool = { name: 'ask_user_question', arguments: { questions: [{ id: 'fixture-choice', question: 'Choose fixture color', options: [{ label: 'Blue' }, { label: 'Green' }] }] } }
       if (userText.includes('native approval service fixture')) tool = { name: 'fixture_approval', arguments: {} }
-      if (userText.includes('subagent tool fixture')) tool = { name: 'subagent', arguments: { description: 'Fixture child reply', prompt: 'Return LOCAL_CHILD_FIXTURE only.', run_in_background: false } }
+      if (userText.includes('subagent tool fixture')) tool = { name: 'subagent', arguments: { description: 'Fixture child reply', prompt: 'Reply to the child fixture.' } }
     }
-    const content = data.tools?.length ? scenario?.[1] ?? 'LOCAL_FIXTURE_DONE' : 'Local native acceptance'
+    const content = parent && !childDelivered ? 'LOCAL_SUBAGENT_STARTED'
+      : data.tools?.length ? scenario?.[1] ?? 'LOCAL_FIXTURE_DONE' : 'Local native acceptance'
     if (messagesApi) {
       if (tool) assert(data.tools?.some(candidate => candidate.name === tool.name), `Native model catalog did not expose ${tool.name}`)
       let completed = false
@@ -230,12 +246,25 @@ function createPty(label, sessionId) {
   return { screen, snapshot, wait, command, ready, reply, close, write: text => child.write(text), dispose: () => { if (!exit) child.kill(); else releaseExitedPty(child); terminal.dispose() } }
 }
 
+// Send one complete Escape key event so ConPTY cannot combine it with
+// the next slash command. Check the actual overlay before sending more input.
+const escapeKey = process.platform === 'win32' ? '\u001b[27u' : '\u001b'
+
+async function checkProducedFiles(terminal, label) {
+  const visible = () => /查看、复制或打开本会话生成的文件|View, copy, or open files produced in this session/u.test(terminal.screen())
+  await terminal.command('/files')
+  await terminal.wait(() => visible() && /native-tool-output\.txt/u.test(terminal.screen()), label)
+  pass(label, { screen: terminal.snapshot('produced-files') })
+  terminal.write(escapeKey)
+  await terminal.wait(() => !visible(), `${label} closed`)
+}
+
 let pty
 try {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
   const port = server.address().port
   report.modelEndpoint = `http://127.0.0.1:${port}/v1`
-  const toolsUrl = pathToFileURL(officialRequire.resolve('@deepseek-ai/dsh-tools')).href
+  const toolsUrl = pathToFileURL(baseRequire.resolve('@deepseek-ai/dsh-tools')).href
   writeFileSync(join(root, 'approval-fixture.mjs'), `import { defineTool } from ${JSON.stringify(toolsUrl)};
 import { writeFileSync } from 'node:fs';
 export const name = 'seektty-native-approval-fixture';
@@ -315,7 +344,10 @@ export function apply(ctx) {
   }
 
   await pty.reply('subagent tool fixture', 'LOCAL_SUBAGENT_DONE', 'subagent')
-  assert(toolResults.some(record => record.scenario === 'subagent tool fixture' && record.results.some(result => resultText(result).includes('LOCAL_CHILD_FIXTURE'))), 'Native child reply must reach its parent tool result')
+  assert(toolResults.some(record => record.scenario === 'subagent tool fixture' && record.results.some(result =>
+    !result.is_error && resultText(result).includes('started subagent'))), 'Native child launch must be acknowledged')
+  assert(requests.some(request => request.scenario === 'subagent tool fixture' && request.childDelivered),
+    'A later parent request must contain the native child reply')
   pass('subagent-child-result', { results: join(root, 'tool-results.jsonl') })
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC', 'base64')
@@ -327,16 +359,13 @@ export function apply(ctx) {
   assert(requests.some(request => request.scenario === 'image attachment fixture' && request.image), 'Uploaded image must appear in the native model request')
   pass('image-model-request', { requests: join(root, 'requests.jsonl') })
   await pty.command('/attachments')
-  await pty.wait(() => /没有待发送图片|No pending images/u.test(pty.screen()), 'sent image removed from draft')
+  const noImages = /没有待发送图片|No pending images|No images waiting to be sent/u
+  await pty.wait(() => noImages.test(pty.screen()), 'sent image removed from draft')
   pass('image-draft-cleared', { screen: pty.snapshot('image-draft-cleared') })
-  pty.write('\u001b')
-  await delay(150)
+  pty.write(escapeKey)
+  await pty.wait(() => !noImages.test(pty.screen()), 'attachment notice dismissed')
 
-  await pty.command('/files')
-  await pty.wait(() => /native-tool-output\.txt/u.test(pty.screen()), 'produced files overlay')
-  pass('produced-files', { screen: pty.snapshot('produced-files') })
-  pty.write('\u001b')
-  await delay(150)
+  await checkProducedFiles(pty, 'produced-files')
   const markdownPath = join(workspace, 'session.md')
   await pty.command('/export md session.md')
   await pty.wait(() => existsSync(markdownPath) && /已保存会话 Markdown|Saved session Markdown/u.test(pty.screen()), 'Markdown export committed')
@@ -366,7 +395,7 @@ export function apply(ctx) {
   assert(childLogs.some(path => strFromU8(archive[path]).includes('LOCAL_CHILD_FIXTURE')))
   assert(events.some(event => event.type === 'assistant/message' && event.data?.interrupted === true), 'Cancelled partial must be preserved as an interrupted assistant message')
   pass('native-zip-export', { path: zipPath, entries, sessionId: header.id, screen: pty.snapshot('zip') })
-  pty.write('\u001b')
+  pty.write(escapeKey)
   await delay(150)
   await pty.close()
   pty.dispose()
@@ -375,11 +404,7 @@ export function apply(ctx) {
   await pty.ready()
   await pty.wait(() => pty.screen().includes('LOCAL_IMAGE_DONE'), 'resumed native history')
   pass('resume-history-and-standard-preset', { sessionId: header.id, screen: pty.snapshot('history') })
-  await pty.command('/files')
-  await pty.wait(() => /native-tool-output\.txt/u.test(pty.screen()), 'resumed produced files before a new turn')
-  pass('resume-produced-files', { screen: pty.snapshot('produced-files') })
-  pty.write('\u001b')
-  await delay(150)
+  await checkProducedFiles(pty, 'resume-produced-files')
   await pty.reply('resume fixture', 'LOCAL_RESUME_DONE', 'resume-new-turn')
   await pty.command('/export md resumed.md')
   await pty.wait(() => existsSync(join(workspace, 'resumed.md')) && /已保存会话 Markdown|Saved session Markdown/u.test(pty.screen()), 'resumed Markdown export committed')

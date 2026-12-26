@@ -14,7 +14,7 @@ import {
   nodeAtPath,
   rehydrateSchema,
 } from '../../vendor/schema-form/index.js'
-import { normalizeApiKey } from '@deepseek-ai/dsh-llm'
+import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
 import { ui } from './locale.ts'
 
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=[^=]/u

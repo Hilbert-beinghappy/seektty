@@ -28,6 +28,16 @@ export function workProcessLayout(
 ): WorkProcessLayout {
   if (projected === undefined || policy === undefined) return { entries: nodes.filter(node => node.kind !== 'turn-process').map(node => ({ node })), controls: [] }
   const byKey = new Map(nodes.map(node => [node.key, node]))
+  // The rc.2 projector counts intermediate replies in hasExternalProcess.
+  // Its step groups already separate response parts from reasoning and tools.
+  const processTurns = new Set<number>()
+  for (const group of projected.groups.values()) {
+    if (group.members.some(member => {
+      const node = byKey.get(member.key)
+      return node !== undefined && processKinds.has(node.kind) && !failed(node)
+        && (node.kind !== 'assistant-step' || member.groupPart === 'reasoning')
+    })) processTurns.add(group.data.turn)
+  }
   const entries: WorkProcessEntry[] = []; const controls: WorkProcessControl[] = []; const consumed = new Set<string>()
   const control = (value: WorkProcessControl) => { controls.push(value); entries.push({ control: value }) }
   const emit = (key: string, groupPart?: 'reasoning' | 'response') => {
@@ -38,7 +48,7 @@ export function workProcessLayout(
     const disclosure = turn === undefined ? undefined : turns.get(turn.turn)
     if (node.kind === 'turn-process') {
       const state = workProcessTurnPresentation(policy, turn, disclosure)
-      if (!state.foldable || turn === undefined || turn.hasExternalProcess !== true && turn.inlineReasoning !== true) return
+      if (!state.foldable || turn === undefined || !processTurns.has(turn.turn)) return
       const data = node.data as Record<string, unknown>
       control({ id: `turn:${turn.turn}`, kind: 'turn', open: searchReveal || state.open,
         label: `Turn ${turn.turn} process · ${String(data.toolCallCount ?? 0)} tools · ${String(data.messageCount ?? 0)} messages` })

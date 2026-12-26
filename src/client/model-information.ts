@@ -1,5 +1,6 @@
-/** Model metadata presentation for published dsh 0.2.0-rc.2; missing facts remain unknown. */
-import type { ModelCatalog, ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
+/** Model metadata presentation for published dsh 0.3.0-rc.5; missing facts remain unknown. */
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { RemoteOperationScope, remoteValue } from './remote-operation.ts'
@@ -36,7 +37,7 @@ export function discoveredModelEvidence(provider: string, model: LlmDiscoveredMo
 const capacity = (value: number | undefined): number | null =>
   value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : null
 
-/** The rc.2 catalog omits modalities/capacity. Only exact-route evidence can supply them. */
+/** Do not infer modalities or capacity from catalog labels. Only exact-route evidence can supply them. */
 export function modelInformation(selection: ModelSelection, catalog?: ModelCatalog, evidence?: ModelMetadataEvidence): ModelInformation {
   const model = catalog?.groups.find(group => group.id === selection.provider)?.models.find(model => model.id === selection.model)
   const exact = evidence?.provider === selection.provider && evidence.model === selection.model ? evidence : undefined

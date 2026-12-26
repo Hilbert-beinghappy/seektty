@@ -1,4 +1,4 @@
-/** Read-only, leased scope resolution for native dsh 0.2.0-rc.2 presenters. */
+/** Read-only, leased scope resolution for native dsh 0.3.0-rc.5 presenters. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'

@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
-import { load } from 'js-yaml'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { describe, expect, it } from 'vitest'
 import { PluginMarketplace } from '../src/host/plugin-marketplace.ts'
 import { AUTO_PERMITTED_DSH_EXACT, AUTO_PERMITTED_DSH_MINIMUM } from '../src/version-scan.ts'
@@ -17,7 +16,7 @@ describe('out-of-tree Bundle contract', () => {
   it('declares the native dsh Bundle patch and exact tested baseline', () => {
     expect(manifest.dsh).toEqual({
       bundle: { patch: './cordis.patch.yml' },
-      compatibility: { minimum: '0.2.0-rc.2', tested: DSH_COMPATIBILITY.tested },
+      compatibility: { minimum: '0.3.0-rc.5', tested: DSH_COMPATIBILITY.tested },
     })
     expect(manifest.bin).toEqual({ deepseek: './lib/bin.js' })
     const launcher = readFileSync(resolve(root, 'src/bin.ts'), 'utf8')
@@ -49,7 +48,7 @@ describe('out-of-tree Bundle contract', () => {
   it('pins the native Remote adapter to the exact tested Host', () => {
     expect(manifest.version).toBe('1.3.0')
     expect(PACKAGE_VERSION).toBe('1.3.0')
-    expect(DSH_COMPATIBILITY.minimum).toBe('0.2.0-rc.2')
+    expect(DSH_COMPATIBILITY.minimum).toBe('0.3.0-rc.5')
     expect(compareDshVersion(DSH_COMPATIBILITY.tested, DSH_COMPATIBILITY.minimum)).toBeGreaterThanOrEqual(0)
     expect(AUTO_PERMITTED_DSH_MINIMUM).toBe(DSH_COMPATIBILITY.minimum)
     expect(AUTO_PERMITTED_DSH_EXACT).toBe(DSH_COMPATIBILITY.tested)
@@ -71,10 +70,10 @@ describe('out-of-tree Bundle contract', () => {
       expect(version, name).toBe(DSH_COMPATIBILITY.tested)
     }
     const hostPeers = {
-      '@deepseek-ai/cordis': '~4.0.4',
-      '@deepseek-ai/cordis-plugin-include': '~1.0.9',
-      '@deepseek-ai/cordis-plugin-loader': '~1.0.5',
-      '@deepseek-ai/schemastery': '~3.18.4',
+      '@deepseek-ai/cordis': '~4.2.1',
+      '@deepseek-ai/cordis-plugin-include': '~1.2.1',
+      '@deepseek-ai/cordis-plugin-loader': '~1.2.1',
+      '@deepseek-ai/schemastery': '~3.20.1',
     }
     for (const [name, version] of Object.entries(hostPeers)) {
       expect(peers[name], name).toBe(version)
@@ -84,7 +83,7 @@ describe('out-of-tree Bundle contract', () => {
 
   it('mounts the terminal entries through one valid patch list', () => {
     const patchText = readFileSync(resolve(root, 'cordis.patch.yml'), 'utf8')
-    const patch = load(patchText, { schema: entryListSchema })
+    const patch = parseEntryYaml(patchText)
     expect(Array.isArray(patch)).toBe(true)
     expect(patchText).toContain("name: 'seektty/marketplace-provider'")
     expect(patchText).toContain("name: '@deepseek-ai/dsh-client-locale'")
@@ -212,10 +211,12 @@ describe('out-of-tree Bundle contract', () => {
     expect(installer).toContain('verifyStockDsh')
     expect(workflow).toContain('pnpm11-layout:')
     expect(workflow).toContain('os: [ubuntu-latest, windows-latest, macos-latest]')
-    expect(workflow).toContain('node: [22.x, 24.x]')
+    expect(workflow).toContain('node: [24.x, 26.x]')
     expect(workflow).toContain('include-hidden-files: true')
     expect(workflow).toContain('pnpm test:pnpm11-layout false .artifacts')
     expect(workflow).toContain('pnpm test:pnpm11-layout true .artifacts')
+    expect(workflow).not.toContain('known-failure diagnosis')
+    expect(readFileSync(resolve(root, 'lib/gvs-preload.js'), 'utf8')).toContain('registerHooks')
   })
 
   it('keeps both READMEs on the release version and exact npm install spec', () => {

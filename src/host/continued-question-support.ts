@@ -1,7 +1,7 @@
-/** Exact rc.2 timed-question mount/Agent gate, composed by E at the authenticated carrier boundary. */
+/** Timed-question mount and live Agent checks for dsh 0.3.0-rc.5. */
 import type { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { InvocationDescriptor, TypertCodec, TypertLocalRegistry } from '@deepseek-ai/dsh-typert-protocol'
+import type { InvocationDescriptor, PeerScope, TypertCodec, TypertLocalRegistry } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertGateway } from '@deepseek-ai/dsh-api-gateway/types'
 import type { ContinuedQuestionRemote } from '../client/continued-question-view.ts'
 export interface ContinuedQuestionHostGate {
@@ -10,7 +10,7 @@ export interface ContinuedQuestionHostGate {
   readonly liveRootReason?: string
 }
 const answerIdentity = '@deepseek-ai/dsh-user-questions#userQuestions/answer'
-/** Published rc.2 unary contract. Diagnostic source positions are not invocation identity. */
+/** Published unary contract. Diagnostic source positions are not invocation identity. */
 function nativeAnswerDescriptor(descriptor: InvocationDescriptor | undefined): boolean {
   if (descriptor === undefined || descriptor.id !== answerIdentity || descriptor.namespace !== 'userQuestions'
     || descriptor.service !== 'userQuestions' || descriptor.method !== 'answer'
@@ -19,7 +19,7 @@ function nativeAnswerDescriptor(descriptor: InvocationDescriptor | undefined): b
     || descriptor.scope?.context !== 'agent' || descriptor.scope.wire !== 'agentId' || descriptor.parameters.length !== 3) return false
   const contract = [
     ['agent', 'agentId', 'lookup', 'agent', '@deepseek-ai/dsh-session/types#SessionId'],
-    ['callId', 'callId', 'json', undefined, '@deepseek-ai/dsh-llm/brand#ToolCallId'],
+    ['callId', 'callId', 'json', undefined, '@deepseek-ai/dsh-llm/types#ToolCallId'],
     ['answer', 'answer', 'json', undefined, '@deepseek-ai/dsh-user-questions/types#AskUserQuestionAnswer'],
   ] as const
   if (!descriptor.parameters.every((parameter, index) => {
@@ -54,7 +54,7 @@ function boundaryMatches(codec: TypertCodec, valid: readonly unknown[], invalid:
 export function continuedQuestionHostGate(
   local: Pick<TypertLocalRegistry, 'get'> | undefined,
   service: (key: string) => unknown,
-  agents: Pick<AgentRegistry, 'get' | 'roots'> | undefined,
+  agents: Pick<AgentRegistry, 'get'> | undefined,
   selectedSessionId: SessionId,
 ): ContinuedQuestionHostGate {
   const methods = local === undefined ? undefined : new Set<string>()
@@ -65,14 +65,15 @@ export function continuedQuestionHostGate(
   }
   if (agents === undefined) return { methods, liveRoot: undefined, liveRootReason: 'Exact live root Agent registry is unavailable' }
   const agent = agents.get(selectedSessionId)
-  if (agent === undefined) return { methods, liveRoot: false, liveRootReason: 'CALLER_NOT_LIVE: selected Session has no exact live Agent; this view does not resume one' }
-  if (!agents.roots().includes(agent)) return { methods, liveRoot: false, liveRootReason: 'DELEGATED_CALLER: selected Agent is owned by another live Agent' }
+  if (agent === undefined || agent.id !== selectedSessionId) return { methods, liveRoot: false, liveRootReason: 'CALLER_NOT_LIVE: selected Session has no exact live Agent; this view does not resume one' }
+  // Match UserQuestionService.assertLiveRoot. A side or rewind origin can still ask.
+  if (agent.session.header.origin === 'subagent') return { methods, liveRoot: false, liveRootReason: 'DELEGATED_CALLER: selected Agent is owned by another live Agent' }
   return { methods, liveRoot: true }
 }
 /** Uses only the published answer invocation; attachWait is intentionally not claimed by this background view. */
-export function nativeContinuedQuestionRemote(gateway: Pick<TypertGateway, 'invoke'>): ContinuedQuestionRemote {
+export function nativeContinuedQuestionRemote(gateway: Pick<TypertGateway, 'invoke'>, peer: PeerScope): ContinuedQuestionRemote {
   return { answer: async (agentId, callId, answer) => {
-    const value = await gateway.invoke({ namespace: 'userQuestions', method: 'answer', args: { agentId, callId, answer } })
+    const value = await gateway.invoke({ peer, namespace: 'userQuestions', method: 'answer', args: { agentId, callId, answer } })
     if (typeof value !== 'boolean') throw new Error('Native answer returned an unknown receipt')
     return { ok: true, value }
   } }

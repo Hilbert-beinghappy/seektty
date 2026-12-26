@@ -1,6 +1,6 @@
 import { SessionSeq } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
-import { LlmAttemptId } from '@deepseek-ai/dsh-llm/brand'
+import { LlmAttemptId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { AssistantStreamAccumulator } from '@deepseek-ai/dsh-llm/assistant-stream'
 import { z } from 'zod'
 import { NativeAssistantStream } from '../src/client/native-assistant-stream.ts'
@@ -57,6 +57,17 @@ describe('native transient assistant stream', () => {
     stream.baseline({ revision: 1 })
     stream.baseline({ revision: 2 })
     expect(stream.snapshot()).toBe(before)
+  })
+
+  it('preserves the published tool call identity across compact replay and live deltas', () => {
+    const stream = new NativeAssistantStream()
+    const official = new AssistantStreamAccumulator()
+    const id = ToolCallId('sample-call')
+    official.push({ time: 1, chunk: { type: 'tool-call-delta', index: 0, id, name: 'read', argumentsDelta: '{"path":' } })
+    stream.baseline({ revision: 2, activeAttempt: { attemptId, startedAfterSeq: -1, turn: 1, step: 2,
+      nextIndex: 1, stream: z.array(z.json()).parse(official.snapshot()) } })
+    stream.accept({ ...chunk(3, 1), chunk: { type: 'tool-call-delta', index: 0, id, argumentsDelta: '"sample.txt"}' } })
+    expect(stream.snapshot()?.blocks).toEqual([{ kind: 'tool-call', callId: id, name: 'read', argsRaw: '{"path":"sample.txt"}' }])
   })
 
   it('replaces a finalized tool block and preserves extensible opaque blocks', () => {

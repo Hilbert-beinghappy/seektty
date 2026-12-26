@@ -1,4 +1,4 @@
-/** Matches the published dsh ui-plugin-manager 0.2.0-rc.2 package badge rule. */
+/** Matches the published dsh ui-plugin-manager 0.3.0-rc.5 package badge rule. */
 export function isExperimentalPackage(name: string): boolean {
   return name.startsWith('@deepseek-ai/dsh-experimental-')
 }

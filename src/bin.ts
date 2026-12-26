@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import crossSpawn from 'cross-spawn'
 import {
@@ -32,8 +32,7 @@ import {
   dshPluginArgs,
   dshPluginCommand,
   pnpmCommand,
-  pnpmGvsRecoveryAdvice,
-  isPnpmGlobalVirtualStorePath,
+  hostBootEnv,
   withPnpmGvsCompatibility,
 } from './pnpm-compat.ts'
 
@@ -209,7 +208,7 @@ export const internals: {
   spawnSync: (
     command: string,
     args: readonly string[],
-    options: typeof DSH_SPAWN_OPTIONS,
+    options: typeof DSH_SPAWN_OPTIONS & { env?: NodeJS.ProcessEnv },
   ) => { error?: Error | null; signal: NodeJS.Signals | null; status: number | null }
   /**
    * Read the installed Host version from PATH `dsh --version`.
@@ -261,36 +260,11 @@ function classifySpawnError(command: string, error: NodeJS.ErrnoException, engli
   return error
 }
 
-function realPathUsesPnpmGvs(path: string): boolean {
-  try {
-    return existsSync(path) && isPnpmGlobalVirtualStorePath(realpathSync(path))
-  } catch {
-    return false
-  }
-}
-
-/**
- * Detect a visible pnpm 11 GVS installation without probing or changing pnpm
- * configuration. The launcher module covers Profile/global SeekTTY installs;
- * explicit dsh paths and PNPM_HOME cover the stock Host installation.
- */
-export function launcherUsesPnpmGvsLayout(
-  dsh: string,
-  environment: NodeJS.ProcessEnv = process.env,
-): boolean {
-  const candidates = [fileURLToPath(import.meta.url)]
-  if (dsh.includes('/') || dsh.includes('\\')) {
-    candidates.push(dsh, join(dirname(dsh), 'node_modules', '@deepseek-ai', 'dsh'))
-  }
-  const pnpmHome = environment.PNPM_HOME?.trim()
-  if (pnpmHome !== undefined && pnpmHome !== '') {
-    candidates.push(join(pnpmHome, 'node_modules', '@deepseek-ai', 'dsh'))
-  }
-  return candidates.some(realPathUsesPnpmGvs)
-}
-
 export function run(command: string, args: readonly string[]): number {
-  const result = internals.spawnSync(command, [...args], DSH_SPAWN_OPTIONS)
+  const options = args[0] === '--profile'
+    ? { ...DSH_SPAWN_OPTIONS, env: hostBootEnv(process.env) }
+    : DSH_SPAWN_OPTIONS
+  const result = internals.spawnSync(command, [...args], options)
   const english = launcherPrefersEnglish(process.env)
   if (result.error != null) throw classifySpawnError(command, result.error, english)
   if (result.signal === 'SIGINT' || result.signal === 'SIGTERM') return 130
@@ -323,25 +297,9 @@ export function launch(
   const dsh = environment.DSH_BIN?.trim() || 'dsh'
   const stderr = writeError
   let manifest = measureStartupSync('launcher-manifest', () => profileManifest(profile, environment), environment, stderr)
-  const recoverySpec = environment.SEEKTTY_SPEC?.trim()
-    || environment.DEEPSEEK_TUI_SPEC?.trim()
-    || manifest?.dependencies?.[PACKAGE_NAME]
-    || DEFAULT_SPEC
-  let compatibilityHintWritten = false
-  const finish = (status: number): number => {
-    if (status === 0 || compatibilityHintWritten || !launcherUsesPnpmGvsLayout(dsh, environment)) return status
-    compatibilityHintWritten = true
-    writeError(`${pnpmGvsRecoveryAdvice({
-      english: launcherPrefersEnglish(environment),
-      profile,
-      dshSpec: DSH_INSTALL_SPEC,
-      pluginSpec: recoverySpec,
-    })}\n`)
-    return status
-  }
   if (hasDependency(manifest, LEGACY_PACKAGE_NAME)) {
     const status = execute(dsh, dshPluginArgs(profile, ['remove', LEGACY_PACKAGE_NAME]))
-    if (status !== 0) return finish(status)
+    if (status !== 0) return status
     manifest = measureStartupSync('launcher-manifest', () => profileManifest(profile, environment), environment, stderr)
   }
   if (!hasDependency(manifest, PACKAGE_NAME)) {
@@ -352,9 +310,9 @@ export function launch(
       environment,
       stderr,
     )
-    if (status !== 0) return finish(status)
+    if (status !== 0) return status
   }
-  return finish(execute(dsh, ['--profile', profile, ...inner]))
+  return execute(dsh, ['--profile', profile, ...inner])
 }
 
 async function applyUpdatePlan(

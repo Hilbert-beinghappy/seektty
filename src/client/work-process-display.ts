@@ -1,4 +1,4 @@
-/** Pure terminal presentation adapter, exactly dsh-client-ui-chat 0.2.0-rc.2. No Host state or I/O. */
+/** Pure terminal presentation adapter, dsh-client-ui-chat 0.3.0-rc.5 defaults over the 0.2.0-rc.2 projection. No Host state or I/O. */
 import { TUI_BEHAVIOR_SETTINGS_NAMESPACE, type TuiBehaviorSettings, type TuiSettingsDocument, type TuiSettingsPathOp } from '../protocol.ts'
 export const WORK_PROCESS_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
 export type WorkProcessMode = typeof WORK_PROCESS_MODES[number]
@@ -10,12 +10,13 @@ export interface WorkProcessPolicy {
   readonly stepGrouping: 'collapsed' | 'history' | 'none'
   readonly liveProcessDetail: boolean
   readonly settledReasoningPreview: boolean
+  readonly programCallsOpen: boolean
 }
 const policies: Readonly<Record<WorkProcessMode, WorkProcessPolicy>> = Object.freeze({
-  compact: Object.freeze({ mode: 'compact', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: false, settledReasoningPreview: false }),
-  standard: Object.freeze({ mode: 'standard', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: true, settledReasoningPreview: true }),
-  detailed: Object.freeze({ mode: 'detailed', foldCompletedTurns: true, stepGrouping: 'history', liveProcessDetail: true, settledReasoningPreview: true }),
-  verbose: Object.freeze({ mode: 'verbose', foldCompletedTurns: false, stepGrouping: 'none', liveProcessDetail: false, settledReasoningPreview: true }),
+  compact: Object.freeze({ mode: 'compact', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: false, settledReasoningPreview: false, programCallsOpen: false }),
+  standard: Object.freeze({ mode: 'standard', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: true, settledReasoningPreview: true, programCallsOpen: false }),
+  detailed: Object.freeze({ mode: 'detailed', foldCompletedTurns: true, stepGrouping: 'history', liveProcessDetail: true, settledReasoningPreview: true, programCallsOpen: false }),
+  verbose: Object.freeze({ mode: 'verbose', foldCompletedTurns: false, stepGrouping: 'none', liveProcessDetail: false, settledReasoningPreview: true, programCallsOpen: true }),
 })
 export function workProcessPolicy(mode: WorkProcessMode): WorkProcessPolicy { return policies[mode] }
 export function isWorkProcessMode(value: unknown): value is WorkProcessMode { return typeof value === 'string' && WORK_PROCESS_MODES.some(mode => mode === value) }
@@ -70,7 +71,7 @@ function validSpec(turn: WorkProcessTurnEvidence): boolean {
 export function workProcessTurnPresentation(policy: WorkProcessPolicy | undefined, turn: WorkProcessTurnEvidence | undefined, disclosure?: WorkProcessTurnDisclosure): WorkProcessTurnPresentation {
   if (policy === undefined || !policy.foldCompletedTurns) return { foldable: false, open: true }
   if (turn === undefined || turn.status === 'unknown' || !validSpec(turn) || turn.hasInterleavedInput === undefined || turn.status === 'closed' && !turn.endReason) return { foldable: false, open: true, unavailableReason: 'Native Turn/process evidence is incomplete; retain visible content' }
-  if (turn.status === 'open' || turn.hasInterleavedInput || turn.endReason === 'aborted' || turn.endReason === 'error') return { foldable: false, open: true }
+  if (turn.status === 'open' || turn.hasInterleavedInput || turn.endReason === 'aborted' || turn.endReason === 'interrupted' || turn.endReason === 'error') return { foldable: false, open: true }
   return { foldable: true, open: disclosure?.turn === turn.turn && disclosure.answerStep === (turn.spec!.answerStep ?? 0) }
 }
 export interface WorkProcessGroupPresentation {
@@ -98,10 +99,11 @@ export interface WorkProcessNodeEvidence {
   /** True only for a known registered process node/part. Unknown extensions remain visible. */
   readonly knownProcessMember: boolean | undefined
 }
-/** Whole-Turn visibility over the source node/part. Final answer and independent input/status never disappear. */
+/** The rc.5 foldedReplies default keeps every projected reply, including intermediate replies. */
 export function workProcessNodeHidden(policy: WorkProcessPolicy | undefined, turn: WorkProcessTurnEvidence | undefined, node: WorkProcessNodeEvidence, disclosure?: WorkProcessTurnDisclosure): boolean {
   const outer = workProcessTurnPresentation(policy, turn, disclosure)
   if (!outer.foldable || outer.open || turn?.spec === undefined || node.knownProcessMember !== true || independentKinds.has(node.kind) || !Number.isSafeInteger(node.anchorSeq)) return false
+  if (node.kind === 'assistant-step' && node.groupPart === 'response') return false
   const spec = turn.spec
   const finalStep = node.kind === 'assistant-step' && node.step === spec.answerStep
   if (finalStep && node.groupPart !== 'reasoning') return false

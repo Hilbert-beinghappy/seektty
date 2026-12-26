@@ -1,7 +1,10 @@
-/** Native dsh 0.2.0-rc.2 controllers behind the terminal's retained view contract. */
-import { SessionStore, type SessionEvent } from '@deepseek-ai/dsh-session'
+/** Native dsh 0.3.0-rc.5 controllers behind the terminal's retained view contract. */
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { terminalGateway } from './terminal-peer.ts'
 import type { Context, Events } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-job-controller'
+import type {} from '@deepseek-ai/dsh-api-settings-controller'
 import type { SessionAddress, SessionFollowFrame, SessionProjectionBaseline } from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller'
 import type {} from '@deepseek-ai/dsh-api-gateway'
@@ -25,7 +28,7 @@ import { NativeInteractions } from './native-interactions.ts'
 import { presentToolEvent } from './tool-presentation.ts'
 import { toolPresenterScope } from './tool-presenter-scope.ts'
 
-/** Preserve the published dsh 0.2.0-rc.2 event, including top-level tool content/isError. */
+/** Preserve the published dsh 0.3.0-rc.5 event, including top-level tool content/isError. */
 export function terminalSessionEvent(event: SessionEvent): SessionEvent {
   return event
 }
@@ -112,7 +115,7 @@ export class NativeTerminalApi extends AbstractApiClient implements TerminalDoma
     if (response.success) return Response.json(this.interactions.respond(response.data))
     const request = clientRequestSchema.parse(envelope)
     try {
-      const value = await dispatchTerminalRequest(this.ctx.typertGateway, this, request.method, request.payload, request.rpcId, signal)
+      const value = await dispatchTerminalRequest(terminalGateway(this.ctx), this, request.method, request.payload, request.rpcId, signal)
       return Response.json({ type: 'server-response', rpcId: request.rpcId, result: { ok: true, value } })
     } catch (error) {
       if (signal.aborted) throw signal.reason
@@ -126,12 +129,12 @@ export class NativeTerminalApi extends AbstractApiClient implements TerminalDoma
     const manifest = z.object({ name: z.literal('@deepseek-ai/dsh'), version: z.string() }).parse(
       JSON.parse(readFileSync(resolve(dirname(realpathSync(entry)), '../package.json'), 'utf8')),
     )
-    const catalog = await this.ctx.sessionController.modelCatalog()
+    const catalog = await this.ctx.modelController.catalog()
     signal.throwIfAborted()
     return { version: manifest.version, cwd: process.cwd(), home: homedir(),
       provider: catalog.default.provider, model: catalog.default.model,
       attachedSessions: this.hostSessions().list().length,
-      canOpenPath: await this.ctx.sessionController.canOpenWorkspacePath() }
+      canOpenPath: this.ctx.get('desktopFiles')?.canOpen() ?? false }
   }
 
   private hostSessions(): SessionStore {
@@ -186,7 +189,7 @@ export class NativeTerminalApi extends AbstractApiClient implements TerminalDoma
   async readModels(payload: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<unknown> {
     const sessionId = sessionIdSchema.parse(payload.sessionId)
     const [catalog, page] = await Promise.all([
-      this.ctx.sessionController.modelCatalog(), this.snapshot({ kind: 'session', sessionId }, signal, 1),
+      this.ctx.modelController.catalog(), this.snapshot({ kind: 'session', sessionId }, signal, 1),
     ])
     const selection = z.object({ next: z.unknown() }).optional().parse(page.projections.values.modelSelection)
     const current = z.object({ provider: z.string(), model: z.string(), reasoningEffort: z.string().optional() })
@@ -333,7 +336,9 @@ export class NativeTerminalApi extends AbstractApiClient implements TerminalDoma
       for await (const frame of this.ctx.sessionController.control(lifetime)) {
         if (frame.type === 'baseline') {
           for (const [sessionId, value] of Object.entries(frame.value.projections)) project(sessionId, value)
-        } else if (frame.type === 'projection') projection(frame.sessionId, frame.key, frame.value, frame.seq)
+        } else if (frame.type === 'projection') {
+          for (const change of frame.changes) projection(frame.sessionId, change.key, change.val, frame.seq)
+        }
       }
     })())
     const abort = () => queue.close()

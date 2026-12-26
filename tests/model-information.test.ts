@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { ModelInformationController, discoveredModelEvidence, modelImageAdmission, modelInformation, modelInformationLines, usageInformationLines } from '../src/client/model-information.ts'
 const selection = { provider: 'fixture', model: 'vision-name-only' }
 const catalog: ModelCatalog = { default: selection, routableProviders: ['fixture'], failures: [],

@@ -45,7 +45,7 @@ export declare class ConnectionRpcRegistry {
      * @param signal - caller cancellation signal.
      * @returns the existing RPC result envelope.
      */
-    dispatch(channel: string, endpoint: string, payload: unknown, signal: AbortSignal): Promise<RpcResult<unknown>>;
+    dispatch(channel: string, endpoint: string, payload: unknown, signal: AbortSignal, peer: Parameters<ConnectionRpcHandler>[3]): Promise<RpcResult<unknown>>;
 }
 export {};
 //# sourceMappingURL=rpc-registry.d.ts.map

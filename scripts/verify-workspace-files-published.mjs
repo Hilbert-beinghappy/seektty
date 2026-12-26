@@ -1,38 +1,42 @@
-/** Official Local + synthetic remote filesystem through the actual rc.2 registry/Gateway. No SSH/model/user data. */
+/** Official Local + synthetic remote filesystem through the actual rc.5 registry/Gateway. No SSH/model/user data. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile, symlink, realpath } from 'node:fs/promises'
-import { join, resolve, posix } from 'node:path'
+import { join, resolve, relative, isAbsolute, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { TypertRegistry } from '@deepseek-ai/dsh-typert-registry'
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway'
+import { Peer } from '@deepseek-ai/dsh-client-connection'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { HostFileController } from '../src/client/host-file-controller.ts'
 import { WorkspaceFileObserver } from '../src/client/workspace-file-observer.ts'
 import { createWorkspaceFileAdapter, nativeWorkspaceFileDescriptor } from '../src/host/workspace-file-adapter.ts'
+import { terminalGateway } from '../src/host/terminal-peer.ts'
 import { nativeFileLoopback } from '../tests/fixtures/native-file-loopback.mjs'
 
 const root = resolve(process.argv[2] ?? '')
+const version = '0.3.0-rc.5'
+const tarCommand = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : '/usr/bin/tar'
 assert(process.argv[2], 'Pass the isolated extracted official package directory')
 assert(process.env.HOME?.includes('isolated') && process.env.DSH_HOME?.includes('isolated'), 'Run with isolated HOME and DSH_HOME')
 const integrity = {
-  'dsh-api-workspace-files': 'X2mKXzaWOjTv2rBvZl4GyKsB63ZUHJZaq9KX2r+yaMJfguxMkWMCx0to6bdp2BPrzaD826X1D672hFY6Ps/0jA==',
-  'dsh-fs': 'PuVcI7drTwa19Key54DROoqnDFTTFkl8TPlyrTnS3BSnykm+jKbB13ES/PQEJoRunNdQkNZa12jtbUI4BP/EHw==',
-  'dsh-fs-local': 'lDzh5VlQsXf3nI+E0+T0weYdH1VAoo+htj6Kwc62P7/Lx+xjnYSLQYTeGeaJR1d8H2iQv2FvlwaDKv60AorKdA==',
-  'dsh-fs-observation-policy': 'YPqpJ+WPhYUHS6PtUN4abjUx/dK6bexUiQdFGeQ81F0CEWbIfxyT1QzadKPvU5PrjxpG5e+UtjoEmAQKSCrsiA==',
+  'dsh-api-workspace-files': 'x0DORX5FnsQ0vWdIblGsKND3IEpkW6K6HkUNuR9oVpwLka2arNCKlUpz6bNS+CpzLgpw2SlTsiXVwA5Y6ziUfw==',
+  'dsh-fs': 'z4hw2MdSYpo7tcjjQIGd+XdWDA5ROZnIEZk6SSAdRwCm84SpDCcH2DV1Z0qQK8MWWpwlrh02LGP84OAJuHVa2g==',
+  'dsh-fs-local': 'dWVRmVO1Xe7K40m0YLvBGSAuU45x21etHViq/a3gwQLngsrqEyjfxFZhg/paa+ENVjSsOaY9o2dzy+3I+NP0Ag==',
+  'dsh-fs-observation-policy': 'DyNlCTIjxEtyBixbkx7KtkvkO/umIS+aJBMXgyoc+M3D666XGOV/tZGCbI/IRSvxbAB45bnNwwRHS5aD6Q++Jg==',
 }
 const evidence = []
 for (const [name, digest] of Object.entries(integrity)) {
   const tar = join(root, `${name}.tgz`)
   assert.equal(createHash('sha512').update(await readFile(tar)).digest('base64'), digest, name)
-  const files = execFileSync('/usr/bin/tar', ['-tzf', tar], { encoding: 'utf8' }).trim().split('\n')
+  const files = execFileSync(tarCommand, ['-tzf', tar], { encoding: 'utf8' }).trim().split(/\r?\n/)
   for (const file of files) if (file === 'package/package.json' || file.startsWith('package/lib/') && !file.endsWith('/')) {
-    assert.deepEqual(await readFile(join(root, name, file)), execFileSync('/usr/bin/tar', ['-xOf', tar, file], { maxBuffer: 32 * 1024 * 1024 }), `${name}:${file} must be unmodified`)
+    assert.deepEqual(await readFile(join(root, name, file)), execFileSync(tarCommand, ['-xOf', tar, file], { maxBuffer: 32 * 1024 * 1024 }), `${name}:${file} must be unmodified`)
   }
   const pkg = JSON.parse(await readFile(join(root, name, 'package/package.json'), 'utf8'))
-  assert.equal(pkg.name, `@deepseek-ai/${name}`); assert.equal(pkg.version, '0.2.0-rc.2')
+  assert.equal(pkg.name, `@deepseek-ai/${name}`); assert.equal(pkg.version, version)
   evidence.push(`${name}: integrity and all lib artifacts unchanged`)
 }
 const load = (name, path = 'lib/index.js') => import(pathToFileURL(join(root, name, 'package', path)).href)
@@ -40,8 +44,16 @@ const { WorkspaceFiles } = await load('dsh-api-workspace-files')
 const { TYPERT } = await load('dsh-api-workspace-files', 'lib/typert.host.js')
 const { LocalFileSystem } = await load('dsh-fs-local')
 const { FileSystem, FsTargetKey, FsVersion } = await load('dsh-fs')
-for (const descriptor of TYPERT.invocations) assert(nativeWorkspaceFileDescriptor(descriptor, descriptor.method), descriptor.method)
-assert.equal(TYPERT.package, '@deepseek-ai/dsh-api-workspace-files'); assert.equal(TYPERT.face, 'host'); assert.equal(TYPERT.invocations.length, 5)
+assert.equal(TYPERT.package, '@deepseek-ai/dsh-api-workspace-files'); assert.equal(TYPERT.face, 'host')
+const methods = ['changes', 'list', 'read', 'readBytes', 'stat']
+// rc.5 also publishes search and desktop controls. Only the five file methods are part of this adapter.
+const otherEndpoints = ['desktopFiles/applications', 'desktopFiles/canOpen', 'desktopFiles/open', 'workspaceFiles/search']
+assert.deepEqual(TYPERT.invocations.map(row => `${row.namespace}/${row.method}`).sort(),
+  [...otherEndpoints, ...methods.map(method => `workspaceFiles/${method}`)].sort())
+for (const descriptor of TYPERT.invocations) {
+  const supported = descriptor.namespace === 'workspaceFiles' && methods.includes(descriptor.method)
+  assert.equal(nativeWorkspaceFileDescriptor(descriptor, descriptor.method), supported, descriptor.method)
+}
 const fixtureRoot = await realpath(await mkdtemp(join(root, 'synthetic-workspace-')))
 const owner = SessionId('synthetic-file-owner')
 const signal = () => new AbortController().signal
@@ -49,15 +61,20 @@ async function eventually(predicate, label) {
   const deadline = Date.now() + 4000
   while (!predicate()) { assert(Date.now() < deadline, `Timed out: ${label}`); await new Promise(done => setTimeout(done, 10)) }
 }
-class Sandbox extends Service { constructor(ctx, workspaceRoot) { super(ctx, 'sandboxPolicy'); this.workspaceRoot = workspaceRoot } }
+class Sandbox extends Service {
+  constructor(ctx, workspaceRoot) { super(ctx, 'sandboxPolicy'); this.workspaceRoot = workspaceRoot }
+  resolve({ session }) { return { workspaceRoot: session.header.cwd } }
+}
 class Sessions extends Service { constructor(ctx, workspaceRoot) { super(ctx, 'sessions'); this.root = workspaceRoot } get(id) { return id === owner ? { header: { cwd: this.root } } : undefined } }
 async function assembly(workspaceRoot, makeFs) {
   const ctx = new Context(), registry = new TypertRegistry(ctx)
+  ctx.provide('connection', { createPeer: options => new Peer(ctx, options) })
   new Sandbox(ctx, workspaceRoot); new Sessions(ctx, workspaceRoot)
   const fs = makeFs(ctx)
-  new WorkspaceFiles(ctx, { maxBytes: 65536, maxFileBytes: 65536, maxLines: 200, maxEntries: 100 })
+  new WorkspaceFiles(ctx, WorkspaceFiles.Config({ nativeOpen: false, maxBytes: 65536, maxFileBytes: 65536, maxLines: 200, maxEntries: 100 }))
   const unregister = registry.register(TYPERT)
-  const gateway = new TypertGatewayService(ctx, {})
+  new TypertGatewayService(ctx, {})
+  const gateway = terminalGateway(ctx)
   let gatewayPort = gateway
   const nativeCalls = []
   let scope = { sessionId: owner, generation: 1, ready: true, hostWorkspacePath: workspaceRoot }
@@ -75,9 +92,15 @@ const localRoot = join(fixtureRoot, 'local'); await mkdir(localRoot)
 await writeFile(join(localRoot, '报告 A.md'), 'official local正文\nsecond\n')
 await writeFile(join(localRoot, 'binary.bin'), new Uint8Array([0, 1, 255]))
 await writeFile(join(fixtureRoot, 'outside.md'), 'outside synthetic fixture')
-await symlink(join(fixtureRoot, 'outside.md'), join(localRoot, 'outside-link.md'))
+let fileLink = true
+try { await symlink(join(fixtureRoot, 'outside.md'), join(localRoot, 'outside-link.md'), 'file') }
+catch (error) {
+  if (process.platform !== 'win32' || error.code !== 'EPERM') throw error
+  fileLink = false
+  evidence.push('File symlink check skipped: Windows denied symbolic link creation (EPERM). Directory junction check remains active.')
+}
 await mkdir(join(fixtureRoot, 'outside-directory')); await writeFile(join(fixtureRoot, 'outside-directory', 'synthetic.txt'), 'synthetic outside content')
-await symlink(join(fixtureRoot, 'outside-directory'), join(localRoot, 'linked-directory'))
+await symlink(join(fixtureRoot, 'outside-directory'), join(localRoot, 'linked-directory'), process.platform === 'win32' ? 'junction' : 'dir')
 const local = await assembly(localRoot, ctx => new LocalFileSystem(ctx, { cwd: localRoot, diffBasisMaxBytes: 10 * 1024 * 1024 }))
 let observer
 try {
@@ -85,7 +108,7 @@ try {
   assert.deepEqual((await local.files.readBytes('binary.bin', signal())).data, new Uint8Array([0, 1, 255]))
   assert((await local.files.list('', signal())).entries.some(entry => entry.name === '报告 A.md'))
   await assert.rejects(local.files.read('binary.bin', signal()), /not-text/)
-  await assert.rejects(local.files.stat('outside-link.md', signal()), /not-regular-file|outside/)
+  if (fileLink) await assert.rejects(local.files.stat('outside-link.md', signal()), /not-regular-file|outside/)
   await assert.rejects(local.files.list('..', signal()), /outside/)
   const beforeEscape = local.nativeCalls.length
   await assert.rejects(local.files.read('linked-directory/synthetic.txt', signal()), /outside/)
@@ -114,10 +137,10 @@ const remoteRoot = join(fixtureRoot, 'remote'); await mkdir(remoteRoot)
 await writeFile(join(remoteRoot, 'same-name.md'), 'CLIENT LOCAL TRAP — must never appear')
 class SyntheticRemote extends FileSystem {
   constructor(ctx) { super(ctx); this.revision = 1; this.text = 'SYNTHETIC REMOTE正文\n'; this.reads = 0 }
-  async resolve(path, options = {}) { options.signal?.throwIfAborted(); const processPath = posix.resolve(options.cwd ?? remoteRoot, path); return { targetKey: FsTargetKey(`remote:${processPath}`), displayPath: processPath } }
+  async resolve(path, options = {}) { options.signal?.throwIfAborted(); const processPath = resolve(options.cwd ?? remoteRoot, path); return { targetKey: FsTargetKey(`remote:${processPath}`), displayPath: processPath } }
   processPath(target) { return target.displayPath }
   fileUrl(target) { return `file://synthetic-remote${pathToFileURL(target.displayPath).pathname}` }
-  contains(parent, child) { const relative = posix.relative(parent.displayPath, child.displayPath); return relative !== '..' && !relative.startsWith('../') && !posix.isAbsolute(relative) }
+  contains(parent, child) { const path = relative(parent.displayPath, child.displayPath); return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path) }
   async stat(target) { if (target.displayPath === remoteRoot) return { type: 'directory', version: FsVersion(`directory-${this.revision}`) }; if (target.displayPath === join(remoteRoot, 'same-name.md')) return { type: 'file', version: FsVersion(`remote-${this.revision}`), size: new TextEncoder().encode(this.text).length }; return undefined }
   async lstat(path, options) { return this.stat(await this.resolve(path, options)) }
   async readText() { this.reads++; return this.text }
@@ -146,4 +169,4 @@ try {
   assert(loopback.requests.includes('read') && loopback.requests.includes('stat') && loopback.requests.includes('readBytes') && loopback.requests.includes('list') && loopback.requests.includes('changes'))
   evidence.push('Synthetic remote over HTTP loopback/actual Gateway/official base FS: Host text/stat/bytes/list, same-name local trap isolation, watch-unsupported, no polling, explicit refresh')
 } finally { observer?.dispose(); if (observer) await observer.closed(); remote.files.dispose(); await loopback.close(); await remote.ctx.fiber.dispose() }
-console.log(JSON.stringify({ official: '0.2.0-rc.2', fixtureRoot, evidence, realSSH: false, modelRequests: 0 }, null, 2))
+console.log(JSON.stringify({ official: version, fixtureRoot, evidence, realSSH: false, modelRequests: 0 }, null, 2))

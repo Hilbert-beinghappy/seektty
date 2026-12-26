@@ -755,7 +755,7 @@ export class HarnessTuiCapabilities {
 
   async modelInformation(signal: AbortSignal): Promise<ModelInformation> {
     const intake = this.managementBridge().intake
-    if (intake === undefined || !intake.available('session/modelCatalog')) throw new Error('Native model catalog is unavailable')
+    if (intake === undefined || !intake.available('models/catalog')) throw new Error('Native model catalog is unavailable')
     const source = this.optionalViewSource()
     const observedModelGeneration = this.modelGeneration
     const controller = new ModelInformationController(intake.model)
@@ -2026,9 +2026,6 @@ export class HarnessTuiCapabilities {
     const carried = await this.ctx.remote.messageFeedback.list({ sessionId: active.sessionId })
     if (!carried.ok) {
       throw new Error(ui(`读取反馈失败：${carried.error.message}`, `Failed to load feedback: ${carried.error.message}`))
-    }
-    if (!carried.value.ok) {
-      throw new Error(ui(`读取反馈失败：${carried.value.error.code}`, `Failed to load feedback: ${carried.value.error.code}`))
     }
     const items = carried.value.value.items as readonly MessageFeedbackItem[]
     const feedback = new Map(items.map(item => [item.messageId, item]))

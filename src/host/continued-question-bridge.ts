@@ -4,14 +4,15 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { UserQuestionService } from '@deepseek-ai/dsh-user-questions'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import type { TuiManagementBridge } from '../protocol.ts'
 import { continuedQuestionHostGate, nativeContinuedQuestionRemote } from './continued-question-support.ts'
 
-export function createContinuedQuestionPorts(ctx: Context): Pick<TuiManagementBridge, 'continuedQuestions'> {
+export function createContinuedQuestionPorts(ctx: Context, peer: PeerScope): Pick<TuiManagementBridge, 'continuedQuestions'> {
   const gate = (sessionId: string) => continuedQuestionHostGate(ctx.get('typert')?.local,
     name => ctx.get(name as never), ctx.get('agents'), SessionId(sessionId))
-  const native = nativeContinuedQuestionRemote(ctx.typertGateway)
+  const native = nativeContinuedQuestionRemote(ctx.typertGateway, peer)
   return { continuedQuestions: { gate, attachWait: async function* (sessionId, callId, signal) {
     const current = gate(sessionId)
     const service = ctx.get('userQuestions')

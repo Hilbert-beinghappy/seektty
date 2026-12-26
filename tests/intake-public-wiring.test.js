@@ -16,18 +16,18 @@ function fixture() {
   const state = { status: 'signed-out', attempt: null, links: { usageUrl: 'https://example.invalid/usage', topUpUrl: 'https://example.invalid/top-up' } }
   const methods = ['getState', 'getBalance', 'startSignIn', 'cancelSignIn', 'hasRunningAccountTasks', 'signOut']
   const invoke = vi.fn(async ({ namespace, method }) => {
-    if (namespace === 'session' && method === 'modelCatalog') return catalog
+    if (namespace === 'models' && method === 'catalog') return catalog
     if (method === 'getState' || method === 'cancelSignIn' || method === 'signOut') return state
     if (method === 'hasRunningAccountTasks') return true
     if (method === 'getBalance') return { status: 'failed' }
     if (method === 'startSignIn') return { ...state, attempt: { id: 'synthetic-attempt', phase: 'waiting-browser', authorizeUrl: 'https://example.invalid/sign-in', expiresAt: 999999 } }
     throw new Error('Unexpected native endpoint')
   })
-  const services = { accountController: Object.fromEntries(methods.map(name => [name, () => {}])), sessionController: { modelCatalog() {} }, webServer: { host: '127.0.0.1', port: 43210 },
-    typert: { local: { get: endpoint => { const [namespace, method] = endpoint.split('/'); return namespace === 'account' && methods.includes(method) || endpoint === 'session/modelCatalog' ? { namespace, method, service: namespace === 'account' ? 'accountController' : 'sessionController', invocation: { kind: 'direct' } } : undefined } } } }
-  const bridge = createNativeIntakePort({ get: key => services[key], typertGateway: { invoke } })
+  const services = { accountController: Object.fromEntries(methods.map(name => [name, () => {}])), modelController: { catalog() {} }, webServer: { host: '127.0.0.1', port: 43210 },
+    typert: { local: { get: endpoint => { const [namespace, method] = endpoint.split('/'); return namespace === 'account' && methods.includes(method) || endpoint === 'models/catalog' ? { namespace, method, service: namespace === 'account' ? 'accountController' : 'modelController', invocation: { kind: 'direct' } } : undefined } } } }
+  const bridge = createNativeIntakePort({ connection: { createPeer: () => ({ id: 'local-fixture' }) }, get: key => services[key], typertGateway: { invoke } })
   const sessionState = observable({ openState: 'open', running: false })
-  const description = observable({ version: '0.2.0-rc.2' })
+  const description = observable({ version: '0.3.0-rc.5' })
   const sessions = observable({ phase: 'ready', current: 'root', ids: ['root'], byId: { root: { id: 'root', cwd: '/fixture' } } })
   const effects = []
   const ctx = { connection: { hostDescription: description }, remote: { $on() {} }, on: () => () => {}, effect: fn => effects.push(fn()),
@@ -42,7 +42,7 @@ function fixture() {
 it('public /model-info uses the real selected route and leaves omitted metadata unknown', async () => {
   const f = fixture(); const script = scriptedOverlays([])
   await f.actions(script).execute('model-info', '')
-  expect(f.invoke).toHaveBeenCalledWith({ namespace: 'session', method: 'modelCatalog', args: {} })
+  expect(f.invoke).toHaveBeenCalledWith({ namespace: 'models', method: 'catalog', args: {}, peer: { id: 'local-fixture' } })
   expect(f.models).toHaveBeenCalledWith({ sessionId: 'root' })
   expect(script.details[0].content).toContain('fixture/vision-in-name')
   expect(script.details[0].content).toContain('Input modalities: unknown')
@@ -70,7 +70,7 @@ it('account API and native model catalog disappear with their mounted receivers'
   expect(f.capabilities.accountAvailable()).toBe(false)
   const script = scriptedOverlays([]); await f.actions(script).execute('account', '')
   expect(f.invoke).not.toHaveBeenCalled()
-  delete f.services.sessionController
+  delete f.services.modelController
   await expect(f.capabilities.modelInformation(new AbortController().signal)).rejects.toThrow('catalog is unavailable')
   f.dispose()
 })

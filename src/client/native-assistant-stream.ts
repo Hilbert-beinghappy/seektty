@@ -1,10 +1,10 @@
-/** dsh 0.2.0-rc.2 transient assistant projection; never consumes durable Session seqs. */
+/** Transient assistant projection. Streaming updates never consume durable Session sequence numbers. */
 import { z } from 'zod'
 import type { SessionAssistantStreamBaseline, SessionAssistantStreamFrame } from '@deepseek-ai/dsh-api-session-controller'
 import type { PartialAssistant } from '../../vendor/client-runtime/client/sessions/conversation.js'
 import { PartialAccumulator, emptyAssistantBlock } from '../../vendor/client-runtime/client/sessions/partial.js'
 import { contentBlockSchema, imageAttachmentRefSchema } from '../../vendor/api-contract/api/sessions.schema.js'
-import { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { expandAssistantStream, type AssistantStreamRecord } from '@deepseek-ai/dsh-llm/assistant-stream'
 
 const base = z.object({ type: z.string(), index: z.number().int().nonnegative() })
@@ -59,7 +59,7 @@ export class NativeAssistantStream {
   accept(frame: SessionAssistantStreamFrame): void {
     if (this.retiredAttempts.has(frame.attemptId)) return
     if (frame.type === 'start') {
-      // rc.2 recreates continuable child Agents with revision 1. The durable
+      // A reactivated child Agent can restart with revision 1. The durable
       // start position distinguishes that activation from an old replayed start.
       if (frame.startedAfterSeq < this.startedAfterSeq) return
       const restarted = frame.revision === 1 && frame.attemptId !== this.attemptId

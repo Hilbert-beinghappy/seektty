@@ -1,6 +1,6 @@
 /** Unmodified official Host services and runtime; only the child MCP driver is synthetic. */
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 export async function optionalProviderHost(nodeModules, kind, log) {
   const require = createRequire(join(nodeModules, '..', 'package.json'))
@@ -14,7 +14,10 @@ export async function optionalProviderHost(nodeModules, kind, log) {
   try {
     ctx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {}, getSectionOrder: () => 0 })
     ctx.provide('agents', { get: id => agents.get(id) })
+    ctx.provide('workingDirectory', { ensure: async (_agent, signal) => { signal?.throwIfAborted(); return dirname(log) } })
     const tools = new ToolRuntime(ctx)
+    const native = await load('@deepseek-ai/dsh-tool-registry-native')
+    native.apply(ctx)
     const registry = kind === 'browser' ? new browser.BrowserUseRegistry(ctx) : new computer.ComputerUseRegistry(ctx)
     const server = fileURLToPath(new URL('./optional-driver-stdio.mjs', import.meta.url))
     let fiber
@@ -42,7 +45,12 @@ export async function optionalProviderHost(nodeModules, kind, log) {
         ctx.provide('llm', { resolveModelInfo: async () => ({ inputModalities: ['image'] }) })
         return store
       },
-      run: (name, owner = primary, signal = new AbortController().signal) => tools.execute({ agent: owner, name: `${prefix}${name}`, callId: `synthetic-call-${sequence++}`, arguments: {}, signal }),
+      run: async (name, owner = primary, signal = new AbortController().signal) => {
+        const id = `synthetic-call-${sequence++}`
+        const batch = await tools.execute({ agent: owner, calls: [{ type: 'tool-call', id, name: `${prefix}${name}`, arguments: '{}' }], signal })
+        if (batch.results.length !== 1 || batch.results[0].callId !== id) throw new Error('Unexpected tool batch receipt')
+        return batch.results[0].result
+      },
       unload: () => fiber.dispose(), dispose: () => ctx.fiber.dispose(),
     }
   } catch (error) { await ctx.fiber.dispose(); throw error }
