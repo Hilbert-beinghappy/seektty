@@ -44,11 +44,13 @@ export type SubagentContinuation =
   | { readonly state: 'stale'; readonly address: Extract<SubagentAddress, { mode: 'continuable' }> }
   | { readonly state: 'unknown'; readonly address?: Extract<SubagentAddress, { mode: 'continuable' }> }
 
+export type AgentPendingInteraction = 'approval' | 'plan-review' | 'question'
+
 export type SubagentPublicStatusEvidence =
   | { readonly kind: 'catalog-activity'; readonly activity: 'running' | 'inactive'; readonly parentSessionId: SessionId }
   | { readonly kind: 'catalog-diagnostic'; readonly reason: 'corrupt' | 'unsupported' | 'unavailable'; readonly parentSessionId: SessionId }
   | { readonly kind: 'session-running'; readonly running: boolean }
-  | { readonly kind: 'pending-interaction'; readonly interaction: 'approval' | 'plan-review' | 'question' }
+  | { readonly kind: 'pending-interaction'; readonly interaction: AgentPendingInteraction }
   | { readonly kind: 'completion-notification'; readonly completed: true }
   | { readonly kind: 'turn-timing'; readonly settledMs: number; readonly active: boolean }
 
@@ -71,10 +73,12 @@ export interface SubagentPresentationCapabilities {
   openChild(sessionId: SessionId): SubagentCapabilityResult<OpenChildResult>
   continuation(sessionId: SessionId): SubagentCapabilityResult<SubagentContinuation>
   publicStatusEvidence(sessionId: SessionId): SubagentCapabilityResult<SubagentPublicStatus>
+  /** Read the list projection only, without subscribing to offscreen Sessions. */
+  pendingSessionIds?(known: Iterable<SessionId>): readonly SessionId[]
   publicSummary?(sessionId: SessionId): SubagentCapabilityResult<SubagentPublicSummary | undefined>
   subscribeDirectChildren?(
     parentSessionId: SessionId,
-    listener: () => void,
+    listener: (change?: 'status') => void,
   ): SubagentCapabilityResult<() => void>
   subscribePublicStatus?(
     sessionId: SessionId,
@@ -235,6 +239,44 @@ function parentAvailability(runtime: SubagentRuntimeLike, address: SubagentAddre
   return typeof catalog?.parentAvailable === 'boolean' ? catalog.parentAvailable : undefined
 }
 
+function pendingInteraction(value: unknown): AgentPendingInteraction | undefined {
+  return value === 'approval' || value === 'plan-review' || value === 'question' ? value : undefined
+}
+
+// The 0.2.0-rc.2 Session manager publishes a new entries array for catalog
+// changes. Never pin old catalogs or cache the mutable per-Session summaries.
+const catalogIndexes = new WeakMap<readonly unknown[], ReadonlyMap<SessionId, SubagentListEntry>>()
+
+function indexedEntries(entries: readonly unknown[]): ReadonlyMap<SessionId, SubagentListEntry> {
+  const existing = catalogIndexes.get(entries)
+  if (existing !== undefined) return existing
+  const index = new Map<SessionId, SubagentListEntry>()
+  for (const raw of entries) {
+    const parsed = parseEntry(raw)
+    if ('entry' in parsed && !index.has(parsed.entry.id)) index.set(parsed.entry.id, parsed.entry)
+  }
+  catalogIndexes.set(entries, index)
+  return index
+}
+
+function catalogStatus(
+  catalogs: Readonly<Record<string, unknown>>,
+  childSessionId: SessionId,
+): SubagentPublicStatusEvidence | undefined {
+  for (const [rawParentId, rawCatalog] of Object.entries(catalogs)) {
+    const parentSessionId = sessionId(rawParentId)
+    if (parentSessionId === undefined) continue
+    const entries = subagentRecord(rawCatalog)?.entries
+    if (!Array.isArray(entries)) continue
+    const matching = indexedEntries(entries).get(childSessionId)
+    if (matching === undefined) continue
+    return matching.kind === 'diagnostic'
+      ? { kind: 'catalog-diagnostic', reason: matching.reason, parentSessionId }
+      : { kind: 'catalog-activity', activity: matching.activity, parentSessionId }
+  }
+  return undefined
+}
+
 function statusEvidence(
   runtime: SubagentRuntimeLike,
   childSessionId: SessionId,
@@ -244,12 +286,15 @@ function statusEvidence(
     return { support: 'unsupported', reason: 'session-status-unavailable' }
   }
   const evidence: SubagentPublicStatusEvidence[] = []
+  const catalogs = subagentRecord(snapshot.subagentsByParent)
+  const catalog = catalogs === undefined ? undefined : catalogStatus(catalogs, childSessionId)
   const summary = subagentRecord(subagentRecord(snapshot.byId)?.[childSessionId])
   if (typeof summary?.running === 'boolean') {
     evidence.push({ kind: 'session-running', running: summary.running })
   }
-  const pending = summary?.pendingInteraction
-  if (pending === 'approval' || pending === 'plan-review' || pending === 'question') {
+  const pending = pendingInteraction(summary?.pendingInteraction)
+  // A Session summary may outlive the catalog row that made it navigable.
+  if (pending !== undefined && (catalogs === undefined || catalog?.kind === 'catalog-activity')) {
     evidence.push({ kind: 'pending-interaction', interaction: pending })
   }
   if (summary?.completed === true) evidence.push({ kind: 'completion-notification', completed: true })
@@ -268,24 +313,7 @@ function statusEvidence(
     }
   }
 
-  const catalogs = subagentRecord(snapshot.subagentsByParent)
-  if (catalogs !== undefined) {
-    for (const [rawParentId, rawCatalog] of Object.entries(catalogs)) {
-      const parentSessionId = sessionId(rawParentId)
-      if (parentSessionId === undefined) continue
-      const entries = subagentRecord(rawCatalog)?.entries
-      if (!Array.isArray(entries)) continue
-      const matching = entries.map(parseEntry).find((candidate) =>
-        'entry' in candidate && candidate.entry.id === childSessionId)
-      if (matching === undefined || !('entry' in matching)) continue
-      if (matching.entry.kind === 'diagnostic') {
-        evidence.push({ kind: 'catalog-diagnostic', reason: matching.entry.reason, parentSessionId })
-      } else {
-        evidence.push({ kind: 'catalog-activity', activity: matching.entry.activity, parentSessionId })
-      }
-      break
-    }
-  }
+  if (catalog !== undefined) evidence.push(catalog)
   return { support: 'supported', value: { sessionId: childSessionId, evidence } }
 }
 
@@ -417,6 +445,17 @@ export function createSubagentPresentationCapabilities(
       return statusEvidence(runtime, childSessionId)
     },
 
+    pendingSessionIds(known) {
+      const byId = subagentRecord(runtimeSnapshot(runtime)?.byId)
+      const result: SessionId[] = []
+      if (byId !== undefined) {
+        for (const id of known) {
+          if (pendingInteraction(subagentRecord(byId[id])?.pendingInteraction) !== undefined) result.push(id)
+        }
+      }
+      return result
+    },
+
     publicSummary(childSessionId) {
       const snapshot = runtimeSnapshot(runtime)
       if (snapshot === undefined) {
@@ -435,11 +474,22 @@ export function createSubagentPresentationCapabilities(
       return { support: 'supported', value: undefined }
     },
 
-    subscribeDirectChildren(_parentSessionId, listener) {
+    subscribeDirectChildren(parentSessionId, listener) {
       if (typeof runtime.list?.subscribe !== 'function') {
         return { support: 'unsupported', reason: 'catalog-unavailable' }
       }
-      return { support: 'supported', value: runtime.list.subscribe(listener) }
+      // List notifications also carry pending interactions and unrelated updates.
+      // Old direct-address hosts have no stable catalog and still need a full read.
+      let previous = catalogRecord(runtimeSnapshot(runtime), parentSessionId)
+      let entries = previous?.entries
+      const dispose = runtime.list.subscribe(() => {
+        const current = catalogRecord(runtimeSnapshot(runtime), parentSessionId)
+        const same = current !== undefined && previous === current && entries === current.entries
+        previous = current
+        entries = current?.entries
+        listener(same ? 'status' : undefined)
+      })
+      return { support: 'supported', value: dispose }
     },
 
     subscribePublicStatus(childSessionId, listener) {
@@ -512,6 +562,7 @@ export interface AgentNodeView {
   readonly children: AgentChildrenState
   readonly detail: AgentDetailState
   readonly lifecycle: AgentLifecycle
+  readonly pendingInteraction?: AgentPendingInteraction
   readonly continuation: AgentContinuationState
   readonly partial: boolean
   readonly evidence: readonly EvidenceRef[]
@@ -551,6 +602,7 @@ export type AgentTreeEvent =
     readonly rootSessionId: SessionId
     readonly sessionId: SessionId
     readonly lifecycle: AgentLifecycle
+    readonly pendingInteraction?: AgentPendingInteraction
     readonly restart?: boolean
     readonly evidence: EvidenceRef
   }
@@ -732,6 +784,7 @@ function mergeLifecycle(
   lifecycle: AgentLifecycle,
   evidence: EvidenceRef,
   restart = false,
+  pending?: AgentPendingInteraction,
 ): AgentNodeView {
   const history = appendEvidence(node, evidence)
   if (!newerOrEqual(evidence, node.lifecycleEvidence)) return { ...node, evidence: history }
@@ -740,7 +793,11 @@ function mergeLifecycle(
     && !restart) {
     return { ...node, evidence: history }
   }
-  return { ...node, lifecycle, lifecycleEvidence: evidence, evidence: history }
+  const { pendingInteraction: _previous, ...rest } = node
+  return {
+    ...rest, lifecycle, lifecycleEvidence: evidence, evidence: history,
+    ...(lifecycle === 'waiting' && pending !== undefined ? { pendingInteraction: pending } : {}),
+  }
 }
 
 function mergeContinuation(
@@ -768,8 +825,9 @@ function mergeChildren(
 function unavailable(node: AgentNodeView, issue: NonNullable<AgentNodeView['issue']>, evidence: EvidenceRef): AgentNodeView {
   const history = appendEvidence(node, evidence)
   if (!newerOrEqual(evidence, node.lifecycleEvidence)) return { ...node, evidence: history }
+  const { pendingInteraction: _previous, ...rest } = node
   return {
-    ...node,
+    ...rest,
     lifecycle: 'unavailable',
     lifecycleEvidence: evidence,
     issue,
@@ -840,6 +898,7 @@ export function reduceAgentTree(state: AgentTreeState, event: AgentTreeEvent): A
       event.lifecycle,
       event.evidence,
       event.restart,
+      event.pendingInteraction,
     ))
     return { ...state, nodes, appliedEvidence }
   }

@@ -202,6 +202,28 @@ describe('current dsh subagent presentation contract', () => {
     })
   })
 
+  it('reads a published catalog once across sibling status queries and tracks replacement entries', () => {
+    let reads = 0
+    const entries = Array.from({ length: 200 }, (_, i) => ({
+      kind: 'child', get id() { reads++; return String(i) },
+      activity: 'running', mode: 'one-shot', hasChildren: false,
+    }))
+    const catalog = { entries }
+    const adapter = createSubagentPresentationCapabilities({
+      list: { getSnapshot: () => ({ subagentsByParent: { parent: catalog } }) },
+    })
+    for (let index = 0; index < 200; index++) {
+      const result = adapter.publicStatusEvidence(String(index) as SessionId)
+      expect(result).toMatchObject({ value: { evidence: [{ kind: 'catalog-activity', activity: 'running' }] } })
+    }
+    expect(reads).toBeLessThanOrEqual(400)
+    catalog.entries = [{ id: '0', kind: 'child', activity: 'inactive', mode: 'one-shot', hasChildren: false }]
+    expect(adapter.publicStatusEvidence('0' as SessionId)).toMatchObject({
+      value: { evidence: [{ kind: 'catalog-activity', activity: 'inactive' }] },
+    })
+    expect(adapter.publicStatusEvidence('1' as SessionId)).toMatchObject({ value: { evidence: [] } })
+  })
+
   it('projects only a public Session title as the optional node summary', () => {
     expect(createSubagentPresentationCapabilities(currentRuntime()).publicSummary?.(child)).toEqual({
       support: 'supported',
