@@ -38,7 +38,10 @@ const packedRoot = mkdtempSync(join(tmpdir(), 'seektty-packed-launcher-'))
 const launcherHome = mkdtempSync(join(tmpdir(), 'seektty-launcher-home-'))
 // Stock Profiles use a hoisted linker. A true GVS fixture also needs the
 // isolated linker, otherwise the package itself never enters the link tree.
-const profileStore = join(home, 'store')
+// Harness registers linked Profile packages by their native directory name.
+// Give pnpm that spelling when it writes junction targets under a Windows
+// TEMP alias. Keep the Host and ordinary Profile paths exactly as supplied.
+const profileStore = join(realpathSync.native(home), 'store')
 const profileFlags = profileGvs
   ? ['--config.enable-global-virtual-store=true', '--config.node-linker=isolated', '--store-dir', profileStore]
   : [pnpmGvsFlag]
@@ -151,8 +154,10 @@ function assertOfficialModuleIdentity() {
   // Probe from that same directory, not the lexical node_modules symlink path.
   const packageDir = realpathSync(join(profileModules, 'seektty'))
   if (profileGvs) {
-    const links = realpathSync(join(profileStore, 'v11', 'links'))
-    assert(packageDir.startsWith(links + sep), `Profile plugin did not resolve inside its isolated GVS: ${packageDir}`)
+    // Expand Windows short names for containment only. The probe must keep
+    // the same module URL spelling that the Host registered for this plugin.
+    const links = realpathSync.native(join(profileStore, 'v11', 'links'))
+    assert(realpathSync.native(packageDir).startsWith(links + sep), `Profile plugin did not resolve inside its isolated GVS: ${packageDir}`)
   }
   const probe = join(packageDir, 'identity-probe.mjs')
   const overlay = join(home, 'identity-probe.patch.yml')

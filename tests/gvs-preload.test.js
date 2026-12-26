@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it, onTestFinished } from 'vitest'
 
@@ -13,9 +13,15 @@ const resolved = { addon: 'optional', schema: 'protocol', remote: 'protocol' }
 
 // The loader and the generated schema live in separate package trees from the
 // owners of the optional binding and Zod. Keep those boundaries in the fixture.
-function fixture({ gvs = true, version = release, direct = false, absent = false } = {}) {
+function fixture({ gvs = true, version = release, direct = false, absent = false, alias } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'seektty-gvs-'))
   onTestFinished(() => rmSync(root, { recursive: true, force: true }))
+  // Exercise two spellings of one Windows directory even with 8.3 names disabled.
+  const store = join(root, 'store/v11/links')
+  const aliasStore = join(dirname(root), basename(root).toUpperCase(), 'STORE/V11/LINKS')
+  function viaAlias(path, source) {
+    return alias === source ? path.replace(store, aliasStore) : path
+  }
   function write(path, content) {
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, content)
@@ -29,7 +35,7 @@ function fixture({ gvs = true, version = release, direct = false, absent = false
     return { name, dir, link(dep) {
       const target = join(modules, dep.name)
       mkdirSync(dirname(target), { recursive: true })
-      symlinkSync(dep.dir, target, process.platform === 'win32' ? 'junction' : 'dir')
+      symlinkSync(viaAlias(dep.dir, 'junctions'), target, process.platform === 'win32' ? 'junction' : 'dir')
     } }
   }
   const cli = pkg('@deepseek-ai/dsh', version, {
@@ -78,8 +84,9 @@ function fixture({ gvs = true, version = release, direct = false, absent = false
     loader.link(pkg(platform, '0.1.11', { main: './index.js' }, { 'index.js': "exports.bindingPath = 'direct'" }))
     web.link(pkg('zod', '4.6.5', { type: 'module', exports: './index.js' }, { 'index.js': "export const z = 'direct'" }))
   }
+  const entry = viaAlias(join(cli.dir, 'lib/bin.js'), 'entry')
   return (options = preload) => {
-    const child = spawnSync(process.execPath, ['--no-global-search-paths', join(cli.dir, 'lib/bin.js')], {
+    const child = spawnSync(process.execPath, ['--no-global-search-paths', entry], {
       cwd: root, encoding: 'utf8', timeout: 10_000, windowsHide: true,
       env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: options },
     })
@@ -94,6 +101,13 @@ it('repairs the two missing GVS edges only for their original importers and remo
   expect(run()).toEqual({ ...resolved, other: 'ERR_MODULE_NOT_FOUND', local: 'MODULE_NOT_FOUND', options: null })
   expect(run(`--no-warnings ${preload} --stack-trace-limit=8`)).toMatchObject({ ...resolved, options: '--no-warnings --stack-trace-limit=8' })
 }, 20_000)
+it.runIf(process.platform === 'win32').each(['entry', 'junctions'])(
+  'recognizes the same Windows GVS store with an alias in the %s path', alias => {
+    expect(fixture({ alias })()).toEqual({
+      ...resolved, other: 'ERR_MODULE_NOT_FOUND', local: 'MODULE_NOT_FOUND', options: null,
+    })
+  },
+)
 it.each([
   ['a non-GVS installation', { gvs: false }],
   ['an unrelated Harness release', { version: '0.3.0-rc.4' }],
