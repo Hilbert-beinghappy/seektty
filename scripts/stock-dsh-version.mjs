@@ -68,6 +68,53 @@ function resolvePackage(from, name) {
   return { directory: dirname(path), path, manifest: JSON.parse(readFileSync(path, 'utf8')) }
 }
 
+/** Service entry points as seen by the stock CLI and its declaring bundles.
+ * A strict pnpm graph does not hoist these transitive packages to the CLI. */
+export function stockServicePaths(entry) {
+  const cli = packageForEntry(entry, '@deepseek-ai/dsh')
+  function declared(owner, name) {
+    if (!Object.hasOwn(owner.manifest.dependencies ?? {}, name) || !locallyInstalled(owner.path, name)) {
+      throw new Error(`Missing declared service dependency ${name} in ${owner.manifest.name}`)
+    }
+    const dependency = resolvePackage(owner.path, name)
+    if (dependency.manifest.name !== name) throw new Error(`Unexpected package at ${dependency.path}, expected ${name}`)
+    return dependency
+  }
+  const base = declared(cli, '@deepseek-ai/dsh-base')
+  const web = declared(cli, '@deepseek-ai/dsh-web-app')
+  return Object.fromEntries([
+    [cli, '@deepseek-ai/cordis'],
+    [base, '@deepseek-ai/dsh-session-store'],
+    [base, '@deepseek-ai/dsh-tools'],
+    [web, '@deepseek-ai/dsh-api-session-controller'],
+  ].map(([owner, name]) => {
+    declared(owner, name)
+    return [name, realpathSync(createRequire(owner.path).resolve(name))]
+  }))
+}
+
+/** A loader warning can accompany a zero exit status and partial help. */
+export function assertStockPluginActivation(output) {
+  if (/did not activate|failed to import|plugin tree failed to load|host preparation failed|loader entries failed to apply/iu.test(output)
+    || /No usable native binding found|ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)/iu.test(output)) {
+    throw new Error(`Stock Host did not activate the complete SeekTTY TUI:\n${output}`)
+  }
+}
+
+export function assertStockTuiHelp(output) {
+  assertStockPluginActivation(output)
+  if (!/^Usage: deepseek\b/mu.test(output) || !output.includes('--cwd') || !output.includes('--resume')) {
+    throw new Error(`Stock Host did not print the complete SeekTTY TUI help:\n${output}`)
+  }
+}
+
+export function assertStockTuiBoundary(output) {
+  assertStockPluginActivation(output)
+  if (!/\bTTY\b[^\r\n]*\bdsh --profile headless\b/u.test(output)) {
+    throw new Error(`Stock Host did not reach SeekTTY's non-interactive TUI boundary:\n${output}`)
+  }
+}
+
 /**
  * Resolve from actual installed package locations, not a lockfile or CLI banner
  * alone. The read-only preload identifies the Node entry behind .cmd/pnpm shims.

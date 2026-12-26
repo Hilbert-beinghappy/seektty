@@ -215,6 +215,8 @@ describe('out-of-tree Bundle contract', () => {
     expect(workflow).toContain('include-hidden-files: true')
     expect(workflow).toContain('pnpm test:pnpm11-layout false .artifacts')
     expect(workflow).toContain('pnpm test:pnpm11-layout true .artifacts')
+    expect(workflow).not.toContain('known-failure diagnosis')
+    expect(readFileSync(resolve(root, 'lib/gvs-preload.js'), 'utf8')).toContain('registerHooks')
   })
 
   it('keeps both READMEs on the release version and exact npm install spec', () => {

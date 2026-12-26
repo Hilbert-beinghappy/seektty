@@ -7,7 +7,7 @@ import {
   isPnpmGlobalVirtualStorePath,
   mutatesPnpmPackageTree,
   pnpmCommand,
-  pnpmGvsRecoveryAdvice,
+  hostBootEnv,
   redactPnpmCommandArgument,
   withPnpmGvsCompatibility,
 } from '../src/pnpm-compat.ts'
@@ -30,13 +30,13 @@ describe('pnpm 11 Global Virtual Store compatibility', () => {
     expect(withPnpmGvsCompatibility(['list', '--depth', '0'])).toEqual(['list', '--depth', '0'])
   })
 
-  it('normalizes an incompatible caller override without duplicating the option', () => {
+  it('honors an explicit GVS setting and defaults only unspecified package changes', () => {
     expect(withPnpmGvsCompatibility([
       'add',
       '--config.enable-global-virtual-store=true',
       '--save-exact',
       'seektty',
-    ])).toEqual(['add', PNPM_GVS_CONFIG_ARG, '--save-exact', 'seektty'])
+    ])).toEqual(['add', '--config.enable-global-virtual-store=true', '--save-exact', 'seektty'])
     expect(withPnpmGvsCompatibility(['add', '--global', 'seektty'])).toEqual([
       'add',
       '--global',
@@ -76,18 +76,13 @@ describe('pnpm 11 Global Virtual Store compatibility', () => {
     expect(isKnownPnpmGvsLoaderFailure('/pnpm/store/v11/links/ab: unrelated build failure')).toBe(false)
   })
 
-  it('provides bilingual, per-command recovery without global configuration changes', () => {
-    const common = {
-      profile: 'tui',
-      dshSpec: '@deepseek-ai/dsh@0.1.1-rc.2',
-      pluginSpec: 'seektty@1.2.4',
-    }
-    const zh = pnpmGvsRecoveryAdvice({ ...common, english: false })
-    const en = pnpmGvsRecoveryAdvice({ ...common, english: true })
-    expect(zh).toContain('Global Virtual Store')
-    expect(zh).toContain(PNPM_GVS_CONFIG_ARG)
-    expect(en).toContain('per-command')
-    expect(en).not.toContain('pnpm config set')
+  it('adds one preload on a restart without replacing existing Node options or NODE_PATH', () => {
+    const env = { NODE_OPTIONS: '--no-warnings', NODE_PATH: 'existing' }
+    const next = hostBootEnv(env)
+    expect(next.NODE_OPTIONS).toMatch(/^--no-warnings --import=file:.*gvs-preload\.js$/u)
+    expect(next.NODE_PATH).toBe('existing')
+    expect(hostBootEnv(next)).toEqual(next)
+    expect(env.NODE_OPTIONS).toBe('--no-warnings')
   })
 
   it('redacts credentials from displayed and recovery commands', () => {

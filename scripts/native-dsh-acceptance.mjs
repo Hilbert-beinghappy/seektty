@@ -3,6 +3,7 @@
 // Opt-in, packaged native API acceptance. All model traffic stays on loopback;
 // no personal DSH_HOME, credentials or existing workspace files are read.
 // DSH_BIN=official shim DSH_ENTRY=official lib/bin.js SEEKTTY_SPEC=candidate.tgz
+// Pass --gvs-preload <path> to load the candidate's resolver in a GVS host.
 // Evidence remains in the printed temporary directory, including on failure.
 import assert from 'node:assert/strict'
 import { messagesFixtureReply } from './helpers/messages-fixture.mjs'
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 import crossSpawn from 'cross-spawn'
 import { spawn } from 'node-pty'
 import xterm from '@xterm/headless'
@@ -22,12 +24,18 @@ import { releaseExitedPty } from './helpers/exited-pty.mjs'
 
 const { Terminal } = xterm
 
+const { values } = parseArgs({ options: { 'gvs-preload': { type: 'string' } } })
+const preload = values['gvs-preload']
 const { DSH_BIN, DSH_ENTRY, SEEKTTY_SPEC } = process.env
 assert(DSH_BIN && DSH_ENTRY && SEEKTTY_SPEC, 'Set DSH_BIN, DSH_ENTRY and SEEKTTY_SPEC')
 const stock = verifyStockDsh(DSH_BIN)
 assert.equal(realpathSync(DSH_ENTRY), realpathSync(stock.entry), 'DSH_ENTRY must identify the verified official CLI behind DSH_BIN')
 const officialRequire = createRequire(realpathSync(DSH_ENTRY))
-const exportRequire = createRequire(officialRequire.resolve('@deepseek-ai/dsh-session-log-export'))
+// Follow declared dependencies. A pnpm global virtual store does not hoist
+// transitive packages into the CLI's own node_modules.
+const baseRequire = createRequire(officialRequire.resolve('@deepseek-ai/dsh-base'))
+const webRequire = createRequire(officialRequire.resolve('@deepseek-ai/dsh-web-app'))
+const exportRequire = createRequire(webRequire.resolve('@deepseek-ai/dsh-session-log-export'))
 const { unzipSync, strFromU8 } = exportRequire('fflate')
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'seektty-native-acceptance-')))
 const home = join(root, 'home')
@@ -55,6 +63,7 @@ const env = Object.fromEntries(['PATH', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL',
   .filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]))
 Object.assign(env, {
   DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', SEEKTTY_UPDATE: 'off',
+  ...(preload === undefined ? {} : { NODE_OPTIONS: `--import=${pathToFileURL(realpathSync(preload)).href}` }),
   SEEKTTY_NATIVE_FIXTURE_KEY: 'fixture-only-not-a-real-key', TERM: 'xterm-256color',
 })
 const pnpmEntry = process.env.SEEKTTY_PNPM_ENTRY
@@ -255,7 +264,7 @@ try {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
   const port = server.address().port
   report.modelEndpoint = `http://127.0.0.1:${port}/v1`
-  const toolsUrl = pathToFileURL(officialRequire.resolve('@deepseek-ai/dsh-tools')).href
+  const toolsUrl = pathToFileURL(baseRequire.resolve('@deepseek-ai/dsh-tools')).href
   writeFileSync(join(root, 'approval-fixture.mjs'), `import { defineTool } from ${JSON.stringify(toolsUrl)};
 import { writeFileSync } from 'node:fs';
 export const name = 'seektty-native-approval-fixture';

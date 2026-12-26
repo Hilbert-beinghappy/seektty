@@ -458,7 +458,7 @@ See the [0.3 migration notes](docs/dsh-0.3.0-rc.5-adaptation.md) for this checko
 | Node.js | `^24.22.3` or `>=26.13.1` |
 | Declared minimum Harness Host | `0.3.0-rc.5` |
 | Current tested Harness Host | `0.3.0-rc.5` |
-| pnpm 11 layout adapter | pnpm `11.7.0`; dsh `0.3.0-rc.5`; GVS disabled per mutation |
+| pnpm 11 layout adapter | pnpm `11.7.0`; dsh `0.3.0-rc.5`; GVS boot adapter, per-command install default |
 | Last jointly accepted Clarify release stack | dsh `0.1.0-rc.8` + SeekTTY `1.2.0` + Auxiliary Runtime `0.1.0` + Clarify `0.2.1` |
 | Current release | SeekTTY `1.3.0` on official dsh `0.2.0-rc.2`; native terminal workflows, file/input extensions, and optional compositions |
 
@@ -466,11 +466,9 @@ Hosts older than the declared minimum are rejected. Newer-than-tested Hosts may 
 
 ### pnpm 11 Global Virtual Store compatibility
 
-pnpm 11 can place global packages below `store/v11/links`. With the tested dsh/Cordis loader, that layout can fail before SeekTTY starts with messages such as `plugin tree failed to load` and `cordis:include`. Until an upstream dsh release passes the positive GVS lifecycle gate, SeekTTY applies `--config.enable-global-virtual-store=false` only to package-tree mutations it starts: launcher provisioning, compatible self-updates, and TUI `/plugin` install, update, remove, and reconciliation. Read-only pnpm commands are unchanged.
+When pnpm 11.7.0 places Harness in `store/v11/links`, launch the local build with `deepseek`. On Host `0.3.0-rc.5`, it resolves the platform binding and two generated schema imports from the packages that own them. Existing installations and global pnpm settings are preserved.
 
-This adapter does not run `pnpm config set`, set `NODE_PATH`, copy Host packages, or edit Profile manifests outside native dsh reconciliation. If a failed launcher is visibly installed below `store/v11/links`, it prints a cautious bilingual diagnosis and exact per-command recovery commands rather than reporting a missing SeekTTY dependency.
-
-See the bilingual [pnpm 11 layout acceptance record](docs/pnpm11-layout-acceptance.md) for the gate contract, current local evidence, and the adapter exit condition.
+The standalone `dsh --profile tui` command runs before a Profile plugin can supply this fix. For that entry point, keep the per-install flag above. SeekTTY preserves explicit layout options and uses `--config.enable-global-virtual-store=false` for package mutations with no explicit choice. See the [GVS startup and verification guide](docs/dsh-0.3.0-rc.5-adaptation.md#pnpm-11).
 
 The [1.3.0 verification record](docs/release-v1.3.0-verification.md) covers the current package and fresh release checks. The [1.2.6 record](docs/release-v1.2.6-verification.md) and earlier Clarify/Vision-Exp observations remain historical evidence. Automated CI and PTY checks do not replace manual GUI mouse and clipboard acceptance.
 

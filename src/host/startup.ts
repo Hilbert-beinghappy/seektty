@@ -1,6 +1,7 @@
 /** TUI command-line provider for the `deepseek` product entry. */
 
 import { spawn } from 'node:child_process'
+import { hostBootEnv } from '../pnpm-compat.ts'
 import { realpathSync, unlinkSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { Command } from 'commander'
@@ -101,7 +102,7 @@ function restartProvider(ctx: Context): AppRestart {
     const child = spawn(process.execPath, [realpathSync(entry), '--profile', request.profile, ...request.args], {
       stdio: 'inherit',
       windowsHide: true,
-      env: restartChildEnv(process.env, handoffPath),
+      env: hostBootEnv(restartChildEnv(process.env, handoffPath)),
     })
     try {
       await new Promise<void>((resolveSpawn, reject) => {

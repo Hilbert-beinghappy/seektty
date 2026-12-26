@@ -453,7 +453,7 @@ Session 操作和草稿输入活动。这是终端接口，不会自动加载 We
 | Node.js | `^24.22.3` 或 `>=26.13.1` |
 | 声明的最低 Harness Host | `0.3.0-rc.5` |
 | 当前已测 Harness Host | `0.3.0-rc.5` |
-| pnpm 11 布局适配器 | pnpm `11.7.0`；dsh `0.3.0-rc.5`；每次变更单独关闭 GVS |
+| pnpm 11 布局适配器 | pnpm `11.7.0`；dsh `0.3.0-rc.5`；兼容已安装的 GVS，按命令选择安装布局 |
 | 最近一次联合验收的 Clarify Release 组合 | dsh `0.1.0-rc.8` + SeekTTY `1.2.0` + Auxiliary Runtime `0.1.0` + Clarify `0.2.1` |
 | 当前 Release | SeekTTY `1.3.0` + 官方 dsh `0.2.0-rc.2`；原生终端工作流、文件与输入扩展、可选功能组合 |
 
@@ -461,11 +461,9 @@ Session 操作和草稿输入活动。这是终端接口，不会自动加载 We
 
 ### pnpm 11 Global Virtual Store 兼容
 
-pnpm 11 可能把全局包放到 `store/v11/links`。当前已测的 dsh/Cordis Loader 会在 SeekTTY 启动前因该布局报出 `plugin tree failed to load`、`cordis:include` 等错误。在上游 dsh 新版本通过 GVS 正向生命周期门禁前，SeekTTY 仅对自身发起的包树变更附加 `--config.enable-global-virtual-store=false`：启动器首次协调、兼容范围内的自动更新，以及 TUI `/plugin` 的安装、更新、移除和协调。只读 pnpm 命令不受影响。
+pnpm 11.7.0 将 Harness 安装在 `store/v11/links` 下时，请使用本地构建的 `deepseek` 启动。对官方 `0.3.0-rc.5`，启动器会从对应的依赖包解析原生组件和两个自动生成的接口所需的校验库，无需重装已有的 Harness 或修改 pnpm 全局设置。
 
-该适配器不会运行 `pnpm config set`、设置 `NODE_PATH`、复制 Host 包，也不会绕过原生 dsh 协调去编辑 Profile manifest。启动失败且安装路径明确位于 `store/v11/links` 时，启动器会输出谨慎的双语诊断和精确的逐命令恢复方式，不会误报为 SeekTTY 缺少普通依赖。
-
-门禁合同、当前本机证据和适配器退出条件见双语的 [pnpm 11 布局验收记录](docs/pnpm11-layout-acceptance.md)。
+直接执行 `dsh --profile tui` 时，官方程序会先加载依赖，再加载插件，无法自动使用启动器的适配。需要这个入口时请保留上方的单次安装参数。SeekTTY 尊重显式指定的布局，未指定时仍对包的安装和更新使用 `--config.enable-global-virtual-store=false`。详见 [GVS 启动与验证说明](docs/dsh-0.3.0-rc.5-adaptation.md#pnpm-11)。
 
 [1.3.0 验证记录](docs/release-v1.3.0-verification.md)列明当前包与本次发布验证。[1.2.6 记录](docs/release-v1.2.6-verification.md)及此前 Clarify、Vision-Exp 等观察保留为历史证据。自动 CI 与 PTY 检查不代替真实 GUI 终端鼠标和剪贴板人工验收。
 

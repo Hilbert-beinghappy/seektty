@@ -1,10 +1,7 @@
 /**
- * Temporary pnpm 11 compatibility policy for the supported dsh releases.
- *
- * dsh/Cordis currently resolves plugin trees incorrectly when pnpm's Global
- * Virtual Store materializes packages below `store/v11/links`. SeekTTY keeps
- * every package-tree mutation local to the invoking command until the Host
- * fixes the loader. It never changes the user's global pnpm configuration.
+ * pnpm 11.7.0 compatibility for dsh 0.3.0-rc.5.
+ * Keep a conservative install default for bare dsh users. Already installed
+ * GVS Hosts use the boot adapter, without replacing global packages.
  */
 
 export const PNPM_GVS_CONFIG_ARG = '--config.enable-global-virtual-store=false'
@@ -36,13 +33,9 @@ export function mutatesPnpmPackageTree(args: readonly string[]): boolean {
   return args[0] !== undefined && MUTATING_PNPM_COMMANDS.has(args[0])
 }
 
-/**
- * Apply the per-invocation compatibility flag to a pnpm package-tree change.
- * Existing values are normalized to the safe value so internal callers cannot
- * accidentally re-enable the incompatible layout.
- */
+/** Preserve explicit layout choices. Never modify the global pnpm configuration. */
 export function withPnpmGvsCompatibility(args: readonly string[]): string[] {
-  if (!mutatesPnpmPackageTree(args)) return [...args]
+  if (!mutatesPnpmPackageTree(args) || args.some(arg => arg.startsWith(GVS_CONFIG_PREFIX))) return [...args]
   const [command, ...rest] = args
   const leadingGlobal = rest[0] === '--global' ? ['--global'] : []
   const remaining = leadingGlobal.length === 0 ? rest : rest.slice(1)
@@ -50,7 +43,7 @@ export function withPnpmGvsCompatibility(args: readonly string[]): string[] {
     command!,
     ...leadingGlobal,
     PNPM_GVS_CONFIG_ARG,
-    ...remaining.filter(argument => !argument.startsWith(GVS_CONFIG_PREFIX)),
+    ...remaining,
   ]
 }
 
@@ -114,28 +107,12 @@ export function isKnownPnpmGvsLoaderFailure(output: string): boolean {
   return /(?:plugin tree failed to load|loader entries failed to apply|cordis(?::|[/\\-])include|cordis-plugin-(?:include|loader))/iu.test(output)
 }
 
-/** Bilingual recovery advice for the known incompatible layout. */
-export function pnpmGvsRecoveryAdvice(options: {
-  readonly english: boolean
-  readonly profile: string
-  readonly dshSpec: string
-  readonly pluginSpec: string
-}): string {
-  const installDsh = pnpmCommand(['add', '--global', options.dshSpec])
-  const installPlugin = dshPluginCommand(options.profile, ['add', options.pluginSpec])
-  return options.english
-    ? [
-        'Detected pnpm 11\'s Global Virtual Store layout (`store/v11/links`) after dsh exited unsuccessfully.',
-        'If the output above mentions `plugin tree failed to load`, `cordis:include`, or loader entries, this is the known dsh/Cordis layout incompatibility.',
-        'SeekTTY does not change global pnpm settings. Reinstall with the per-command compatibility option:',
-        `  ${installDsh}`,
-        `  ${installPlugin}`,
-      ].join('\n')
-    : [
-        'dsh 异常退出后检测到 pnpm 11 Global Virtual Store 布局（`store/v11/links`）。',
-        '如果上方输出包含 `plugin tree failed to load`、`cordis:include` 或 loader entries，则属于已知的 dsh/Cordis 布局兼容问题。',
-        'SeekTTY 不会修改全局 pnpm 设置。请使用仅作用于本次命令的兼容参数重新安装：',
-        `  ${installDsh}`,
-        `  ${installPlugin}`,
-      ].join('\n')
+/** Node sees the real dsh entry after pnpm's shell/cmd shim. The preload
+ * checks that entry and its exact Host version before installing any hooks.
+ * Attach only to a terminal boot or restart, never to package operations. */
+export function hostBootEnv(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const option = '--import=' + new URL('./gvs-preload.js', import.meta.url).href
+  const previous = environment.NODE_OPTIONS ?? ''
+  if (previous.split(/\s+/u).includes(option)) return { ...environment }
+  return { ...environment, NODE_OPTIONS: previous ? previous + ' ' + option : option }
 }

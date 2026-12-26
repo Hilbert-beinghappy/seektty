@@ -54,10 +54,35 @@ It covers cancellation, file writes, approvals, child results, PNG attachments,
 Markdown and ZIP export, and reopening a saved Session. It makes no paid model
 request. Optional integrations require their own fixtures.
 
-With pnpm 11.7.0, the global virtual store can still prevent Cordis from
-loading the plugin tree. Use `--config.enable-global-virtual-store=false`
-for installs. The launcher applies it per command, leaving global preferences
-unchanged.
+### pnpm 11
+
+For an existing pnpm 11.7.0 global virtual store (GVS) installation, run
+the candidate launcher. From the built checkout, use the following commands
+in a new PowerShell window with the official dsh CLI on PATH.
+
+```powershell
+$env:DSH_HOME = Join-Path $env:TEMP ("seektty-" + [guid]::NewGuid())
+$env:SEEKTTY_SPEC = (Resolve-Path .artifacts/seektty-1.3.0.tgz).Path
+$env:SEEKTTY_UPDATE = "off"
+node ./lib/bin.js --help
+node ./lib/bin.js
+```
+
+The installed `deepseek` command runs the same entry. For a clean Profile,
+set `SEEKTTY_SPEC` to the local archive to avoid fetching the older npm
+release. Launching the official `dsh --profile tui` directly skips SeekTTY's
+launcher. The official CLI loads its native binding before reading the Profile.
+
+The scoped Node resolver handles two missing imports on the pinned Host.
+The platform binary belongs to `node-addon-require-builtin@0.1.10`. The
+generated files in `dsh-web` and `dsh-file-reference` can use the Zod
+dependency of `dsh-typert-protocol`. Normal resolution takes priority.
+The launcher leaves global settings and `NODE_PATH` alone. It removes its
+preload option before the Host starts external tools.
+
+Both `pnpm test:pnpm11-layout false .artifacts` and
+`pnpm test:pnpm11-layout true .artifacts` require actual launcher startup
+and a complete plugin lifecycle. A matching error message cannot pass the test.
 
 ## 中文
 
@@ -74,5 +99,6 @@ Agent，并标明哪些外部子 Agent 没有可打开的本地会话。命令�
 上面的 PowerShell 命令可以复现主要检查。终端验收使用官方程序和本机
 模拟模型，覆盖中断、审批、图片、子会话、导出与恢复。它不验证真实
 模型的回答质量、付费账户、真实 SSH 或图形终端的鼠标和剪贴板。
-pnpm 11.7.0 开启全局虚拟存储时仍可能出现插件加载错误，安装时请保留
-`--config.enable-global-virtual-store=false`。
+pnpm 11.7.0 开启全局虚拟存储时，请使用当前包的 `deepseek` 启动。
+上方 pnpm 11 一节的命令会建立独立的临时 Profile。直接运行官方
+`dsh --profile tui` 会跳过启动器，无法自动使用本次修复。

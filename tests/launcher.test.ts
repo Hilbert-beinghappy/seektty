@@ -7,7 +7,6 @@ import {
   installed,
   internals,
   launch,
-  launcherUsesPnpmGvsLayout,
   launcherArgs,
   run,
 } from '../src/bin.ts'
@@ -163,21 +162,34 @@ describe('launcher provisioning', () => {
     expect(calls[0]?.slice(4)).toEqual([PNPM_GVS_CONFIG_ARG, '/legacy-plugin.tgz'])
   })
 
-  it('prints cautious recovery commands after failure from a visible pnpm 11 GVS layout', () => {
+  it('preserves an unrelated exit without blaming the visible GVS layout', () => {
     const home = temporaryHome()
     writeProfile(home, 'tui', { seektty: PACKAGE_VERSION })
     const binDir = join(home, 'store', 'v11', 'links', 'host', 'bin')
     mkdirSync(binDir, { recursive: true })
     const dsh = join(binDir, process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
     writeFileSync(dsh, '')
-    expect(launcherUsesPnpmGvsLayout(dsh, {})).toBe(true)
     const errors: string[] = []
     expect(launch([], { DSH_HOME: home, DSH_BIN: dsh, LANG: 'en_US.UTF-8' }, () => 19, () => {}, chunk => {
       errors.push(chunk)
     })).toBe(19)
-    expect(errors.join('')).toContain('store/v11/links')
-    expect(errors.join('')).toContain(PNPM_GVS_CONFIG_ARG)
-    expect(errors.join('')).toContain('If the output above mentions')
+    expect(errors).toEqual([])
+  })
+
+  it('passes the resolver only to the Host and preserves the caller environment', () => {
+    vi.stubEnv('NODE_OPTIONS', '--no-warnings')
+    const spawn = vi.fn(() => ({ status: 0, signal: null }))
+    internals.spawnSync = spawn
+    run('dsh', ['--profile', 'tui'])
+    run('pnpm', ['--version'])
+    run('dsh', ['plugin', '--profile', 'tui', 'add', 'seektty'])
+    expect(spawn).toHaveBeenNthCalledWith(1, 'dsh', ['--profile', 'tui'], {
+      ...DSH_SPAWN_OPTIONS,
+      env: expect.objectContaining({ NODE_OPTIONS: expect.stringMatching(/^--no-warnings --import=file:.*\/gvs-preload\.js$/) }),
+    })
+    expect(spawn).toHaveBeenNthCalledWith(2, 'pnpm', ['--version'], DSH_SPAWN_OPTIONS)
+    expect(spawn).toHaveBeenNthCalledWith(3, 'dsh', expect.any(Array), DSH_SPAWN_OPTIONS)
+    expect(process.env.NODE_OPTIONS).toBe('--no-warnings')
   })
 
   it('prints version and skips spawning dsh', () => {

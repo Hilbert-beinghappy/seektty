@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join, resolve } from 'node:path'
 import { dump } from 'js-yaml'
-import { stockDshTarget, verifyStockDsh } from './stock-dsh-version.mjs'
+import { assertStockTuiHelp, stockDshTarget, verifyStockDsh } from './stock-dsh-version.mjs'
 
 const mode = process.argv[2] ?? process.env.SEEKTTY_GVS_MODE ?? 'false'
 if (mode !== 'false' && mode !== 'true') {
@@ -23,7 +23,6 @@ const binDir = join(root, 'bin')
 const storeDir = join(root, 'store')
 const dshHome = join(root, 'dsh-home')
 const gvsOption = `--config.enable-global-virtual-store=${mode}`
-const compatibilityOption = '--config.enable-global-virtual-store=false'
 const maxBuffer = 32 * 1024 * 1024
 
 function assert(condition, message) {
@@ -47,7 +46,9 @@ const pluginSpec = candidateSpec(candidateInput)
 const environment = {
   ...process.env,
   NODE_PATH: undefined,
+  NODE_OPTIONS: undefined,
   DSH_HOME: dshHome,
+  DSH_TELEMETRY_DISABLED: '1',
   PNPM_HOME: binDir,
   PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
   SEEKTTY_SPEC: pluginSpec,
@@ -153,33 +154,25 @@ try {
   const version = spawn(deepseek, ['--version'])
   assert(version.status === 0 && version.output.includes('seektty'), `deepseek --version failed:\n${version.output}`)
 
-  if (mode === 'true') {
-    const boot = spawn(deepseek, [])
-    if (boot.status !== 0) {
-      assert(/store[/\\]v11[/\\]links/iu.test(boot.output), `GVS failure omitted its real layout:\n${boot.output}`)
-      assert(
-        /plugin tree failed to load|cordis:include|loader entries failed to apply/iu.test(boot.output),
-        `GVS failure was not the known dsh/Cordis loader incompatibility:\n${boot.output}`,
-      )
-      assert(boot.output.includes(compatibilityOption), `SeekTTY launcher omitted the per-command recovery option:\n${boot.output}`)
-      process.stdout.write([
-        `pnpm ${pnpmVersion} GVS=true known incompatibility classified`,
-        `dsh=${dshPackageDir}`,
-        `seektty=${seekttyPackageDir}`,
-      ].join('\n') + '\n')
-    } else {
-      process.stdout.write('GVS=true boot succeeded; running the full stock lifecycle because the upstream loader may now be compatible.\n')
-      requireSuccess(process.execPath, [resolve('scripts/stock-dsh-cycle.mjs')])
-    }
-  } else {
-    requireSuccess(process.execPath, [resolve('scripts/stock-dsh-cycle.mjs')])
-    process.stdout.write([
-      `pnpm ${pnpmVersion} GVS=false full lifecycle passed`,
-      `dsh=${dshPackageDir}`,
-      `seektty=${seekttyPackageDir}`,
-      `candidate=${basename(pluginSpec)}`,
-    ].join('\n') + '\n')
-  }
+  // No injected hooks or ambient lookup paths: the installed launcher must
+  // provision the Profile and boot the TUI on its own, including in GVS.
+  const boot = spawn(deepseek, ['--help'], { timeout: 180_000 })
+  assert(boot.status === 0, `Global deepseek --help failed (${boot.status}):\n${boot.output}`)
+  assertStockTuiHelp(boot.output)
+  process.stdout.write(`Global deepseek --help activated SeekTTY (GVS=${mode})\n`)
+
+  // The stock CLI is invoked directly in the lifecycle probe. Supply the
+  // installed launcher's adapter only to those direct Host invocations.
+  const cycle = [resolve('scripts/stock-dsh-cycle.mjs')]
+  if (mode === 'true') cycle.push('--gvs-preload', join(seekttyPackageDir, 'lib', 'gvs-preload.js'))
+  process.stdout.write(requireSuccess(process.execPath, cycle))
+  if (mode === 'true') process.stdout.write(requireSuccess(process.execPath, [...cycle, '--profile-gvs']))
+  process.stdout.write([
+    `pnpm ${pnpmVersion} GVS=${mode} full lifecycle passed`,
+    `dsh=${dshPackageDir}`,
+    `seektty=${seekttyPackageDir}`,
+    `candidate=${basename(pluginSpec)}`,
+  ].join('\n') + '\n')
 } finally {
   const resolvedRoot = realpathSync(root)
   const resolvedTemp = realpathSync(tmpdir())

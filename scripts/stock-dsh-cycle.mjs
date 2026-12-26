@@ -1,18 +1,27 @@
 #!/usr/bin/env node
 
 import crossSpawn from 'cross-spawn'
-import { createRequire } from 'node:module'
 import { existsSync, readFileSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
 import { Worker } from 'node:worker_threads'
-import { verifyStockDsh } from './stock-dsh-version.mjs'
+import {
+  assertStockPluginActivation, assertStockTuiBoundary, assertStockTuiHelp, stockServicePaths, verifyStockDsh,
+} from './stock-dsh-version.mjs'
 import { moduleFileIdentity, physicalModuleIdentity } from './module-file-identity.mjs'
 
 const dsh = process.env.DSH_BIN?.trim()
 const pluginSpec = process.env.SEEKTTY_SPEC?.trim()
 const spawnSync = crossSpawn.sync
 const pnpmGvsFlag = '--config.enable-global-virtual-store=false'
+const { values } = parseArgs({ options: {
+  'gvs-preload': { type: 'string' },
+  'profile-gvs': { type: 'boolean', default: false },
+} })
+const profileGvs = values['profile-gvs']
+const preload = values['gvs-preload']
 
 if (!dsh || !pluginSpec) {
   process.stderr.write('用法：DSH_BIN=/path/to/dsh SEEKTTY_SPEC=/path/to/seektty.tgz pnpm test:stock\n')
@@ -27,15 +36,27 @@ process.stdout.write(`Verified official dsh ${stock.version}: ${stock.packageCou
 const home = mkdtempSync(join(tmpdir(), 'seektty-stock-cycle-'))
 const packedRoot = mkdtempSync(join(tmpdir(), 'seektty-packed-launcher-'))
 const launcherHome = mkdtempSync(join(tmpdir(), 'seektty-launcher-home-'))
+// Stock Profiles use a hoisted linker. A true GVS fixture also needs the
+// isolated linker, otherwise the package itself never enters the link tree.
+const profileStore = join(home, 'store')
+const profileFlags = profileGvs
+  ? ['--config.enable-global-virtual-store=true', '--config.node-linker=isolated', '--store-dir', profileStore]
+  : [pnpmGvsFlag]
 // A machine-wide NODE_PATH can make stock dsh resolve a global SeekTTY before
 // the candidate installed in this isolated Profile, invalidating the test.
-const environment = { ...process.env, NODE_PATH: undefined, DSH_HOME: home }
+const environment = {
+  ...process.env, NODE_PATH: undefined, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1',
+  ...(preload === undefined ? {} : {
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`].filter(Boolean).join(' '),
+  }),
+}
 
 function run(args) {
   const result = spawnSync(resolve(dsh), args, {
     env: environment,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
+    timeout: 180_000,
   })
   if (result.error) throw result.error
   if (result.status !== 0) {
@@ -49,11 +70,10 @@ function assertFullBootReachesTui() {
     env: environment,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
+    timeout: 60_000,
   })
   if (result.error) throw result.error
-  const output = `${result.stdout}${result.stderr}`
-  assert(!output.includes('plugin tree failed to load'), `完整 boot 在插件树失败：\n${output}`)
-  assert(output.includes('TTY') && output.includes('headless'), `完整 boot 未到达 SeekTTY 非交互边界：\n${output}`)
+  assertStockTuiBoundary(`${result.stdout}${result.stderr}`)
 }
 
 function profileManifest() {
@@ -75,7 +95,7 @@ function assertPackedLauncher() {
     '--config.auto-install-peers=false',
     pluginSpec,
   ], {
-    env: process.env,
+    env: { ...process.env, NODE_PATH: undefined },
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
   })
@@ -93,6 +113,7 @@ function assertPackedLauncher() {
   const launcherEnvironment = {
     ...process.env,
     NODE_PATH: undefined,
+    NODE_OPTIONS: undefined,
     DSH_BIN: resolve(dsh),
     DSH_HOME: launcherHome,
     SEEKTTY_SPEC: pluginSpec,
@@ -111,15 +132,10 @@ function assertPackedLauncher() {
     env: launcherEnvironment,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
+    timeout: 180_000,
   })
   if (launch.error) throw launch.error
-  const output = `${launch.stdout}${launch.stderr}`
-  assert(
-    !/ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)/u.test(output),
-    `packed deepseek 存在外部模块缺失：\n${output}`,
-  )
-  assert(!output.includes('plugin tree failed to load'), `packed deepseek 在插件树失败：\n${output}`)
-  assert(output.includes('TTY') && output.includes('headless'), `packed deepseek 未到达 SeekTTY 非交互边界：\n${output}`)
+  assertStockTuiBoundary(`${launch.stdout}${launch.stderr}`)
 }
 
 function assertOfficialModuleIdentity() {
@@ -133,11 +149,16 @@ function assertOfficialModuleIdentity() {
 
   // Node follows the installed package's real path into pnpm's virtual store.
   // Probe from that same directory, not the lexical node_modules symlink path.
-  const probe = join(realpathSync(join(profileModules, 'seektty')), 'identity-probe.mjs')
+  const packageDir = realpathSync(join(profileModules, 'seektty'))
+  if (profileGvs) {
+    const links = realpathSync(join(profileStore, 'v11', 'links'))
+    assert(packageDir.startsWith(links + sep), `Profile plugin did not resolve inside its isolated GVS: ${packageDir}`)
+  }
+  const probe = join(packageDir, 'identity-probe.mjs')
   const overlay = join(home, 'identity-probe.patch.yml')
-  const names = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-api-session-controller']
-  const officialRequire = createRequire(stock.entry)
-  const expected = Object.fromEntries(names.map(name => [name, moduleFileIdentity(officialRequire.resolve(name))]))
+  const paths = stockServicePaths(stock.entry)
+  const names = Object.keys(paths)
+  const expected = Object.fromEntries(names.map(name => [name, moduleFileIdentity(paths[name])]))
   writeFileSync(probe, `
 import { realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -165,8 +186,7 @@ export function apply(ctx) {
   if (result.error) throw result.error
   const output = `${result.stdout}${result.stderr}`
   assert(output.includes('SEEKTTY_OFFICIAL_IDENTITY_OK'), `官方加载器内模块身份验证失败：\n${output}`)
-  assert(!output.includes('plugin tree failed to load'), `身份探针启动失败：\n${output}`)
-
+  assertStockPluginActivation(output)
 }
 
 async function assertNativePreparationWorker() {
@@ -186,7 +206,7 @@ async function assertNativePreparationWorker() {
 
 try {
   assertPackedLauncher()
-  run(['plugin', '--profile', 'tui', 'add', pnpmGvsFlag, pluginSpec])
+  run(['plugin', '--profile', 'tui', 'add', ...profileFlags, pluginSpec])
   let manifest = profileManifest()
   assert(manifest.dependencies?.seektty !== undefined, 'add 后 Profile 缺少 seektty 依赖')
   assert(manifest.dsh?.profile?.bundles?.includes('seektty'), 'add 后 Bundle 未进入 Profile')
@@ -195,23 +215,23 @@ try {
   assert(dump.includes('id: tui-runner') && dump.includes('name: seektty'), 'add 后 dump-config 未挂载 TUI entry')
   assertOfficialModuleIdentity()
   await assertNativePreparationWorker()
-  assert(run(['--profile', 'tui', '--help']).includes('Usage: deepseek'), 'TUI Bundle 无法由 stock dsh 加载')
+  assertStockTuiHelp(run(['--profile', 'tui', '--help']))
   assertFullBootReachesTui()
 
-  run(['plugin', '--profile', 'tui', 'remove', pnpmGvsFlag, 'seektty'])
+  run(['plugin', '--profile', 'tui', 'remove', ...profileFlags, 'seektty'])
   manifest = profileManifest()
   assert(manifest.dependencies?.seektty === undefined, 'remove 后仍存在 seektty 依赖')
   assert(!manifest.dsh?.profile?.bundles?.includes('seektty'), 'remove 后 Bundle 仍在 Profile')
   dump = run(['--profile', 'tui', '--dump-config'])
   assert(!dump.includes('seektty'), 'remove 后 dump-config 仍包含 TUI entry')
 
-  run(['plugin', '--profile', 'tui', 'add', pnpmGvsFlag, pluginSpec])
+  run(['plugin', '--profile', 'tui', 'add', ...profileFlags, pluginSpec])
   const help = run(['--profile', 'tui', '--help'])
   assertOfficialModuleIdentity()
   await assertNativePreparationWorker()
-  assert(help.includes('Usage: deepseek'), 're-add 后 TUI Bundle 无法加载')
+  assertStockTuiHelp(help)
   assertFullBootReachesTui()
-  process.stdout.write(`stock dsh 插拔契约通过：${home}\n`)
+  process.stdout.write(`stock dsh 插拔契约通过：${home} (Profile GVS=${profileGvs})\n`)
 } finally {
   rmSync(home, { recursive: true, force: true })
   rmSync(packedRoot, { recursive: true, force: true })
