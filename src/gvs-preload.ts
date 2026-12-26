@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 
 const target = '0.3.0-rc.5'
 const nativePrefix = 'node-addon-require-builtin-'
+const linkedSeektty = /\/v11\/links\/@\/seektty\/[^/]+\/[^/]+\/node_modules\/seektty\//iu
 const generated = /^@deepseek-ai\/(dsh-web|dsh-file-reference)\/0\.3\.0-rc\.5\/[^/]+\/node_modules\/@deepseek-ai\/\1\/lib\/typert\.(?:host|remote-client)\.js$/u
 
 // Keep the preload out of tools, pnpm and other programs started by dsh.
@@ -21,6 +22,23 @@ if (options?.split(/\s+/u).includes(option)) {
     : options.replace(' ' + option, '')
   if (remaining) process.env.NODE_OPTIONS = remaining
   else delete process.env.NODE_OPTIONS
+}
+
+// Harness registers linked Profile packages under their native directory.
+// A reinstalled pnpm link can retain an 8.3 alias instead. Use the registered
+// spelling before this module becomes the parent of a Host service import.
+function linkedProfileURL(href: string) {
+  if (process.platform !== 'win32' || !href.startsWith('file:') || !linkedSeektty.test(href)) return href
+  const url = new URL(href)
+  if (!linkedSeektty.test(url.pathname)) return href
+  try {
+    const actual = pathToFileURL(realpathSync.native(url))
+    if (!linkedSeektty.test(actual.pathname)) return href
+    url.pathname = actual.pathname
+    return url.href
+  } catch {
+    return href
+  }
 }
 
 function install(entry: string) {
@@ -51,7 +69,9 @@ function install(entry: string) {
     resolve(specifier, context, nextResolve) {
       let parent = context.parentURL
       if ((specifier !== 'zod' && !specifier.startsWith(nativePrefix)) || !parent?.startsWith('file:')) {
-        return nextResolve(specifier, context)
+        const result = nextResolve(specifier, context)
+        const url = linkedProfileURL(result.url)
+        return url === result.url ? result : { ...result, url }
       }
       try {
         return nextResolve(specifier, context)

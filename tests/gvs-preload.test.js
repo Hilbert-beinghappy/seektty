@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -49,6 +49,7 @@ function fixture({ gvs = true, version = release, direct = false, absent = false
     try { result.remote = (await import('@deepseek-ai/dsh-file-reference/remote')).default } catch (error) { result.remote = error.code }
     try { result.other = (await import('@deepseek-ai/dsh-web/other')).default } catch (error) { result.other = error.code }
     try { result.local = require('${platform}') } catch (error) { result.local = error.code }
+    for (const url of process.argv.slice(2)) (result.modules ??= []).push((await import(url)).default)
     console.log(JSON.stringify(result))
   ` })
   const builtin = pkg('node-addon-require-builtin', '0.1.10', {
@@ -85,8 +86,8 @@ function fixture({ gvs = true, version = release, direct = false, absent = false
     web.link(pkg('zod', '4.6.5', { type: 'module', exports: './index.js' }, { 'index.js': "export const z = 'direct'" }))
   }
   const entry = viaAlias(join(cli.dir, 'lib/bin.js'), 'entry')
-  return (options = preload) => {
-    const child = spawnSync(process.execPath, ['--no-global-search-paths', entry], {
+  return (options = preload, modules = []) => {
+    const child = spawnSync(process.execPath, ['--no-global-search-paths', entry, ...modules], {
       cwd: root, encoding: 'utf8', timeout: 10_000, windowsHide: true,
       env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: options },
     })
@@ -108,6 +109,27 @@ it.runIf(process.platform === 'win32').each(['entry', 'junctions'])(
     })
   },
 )
+it.runIf(process.platform === 'win32')('keeps a reinstalled GVS Profile on the native path registered by Harness', () => {
+  const run = fixture()
+  const profile = mkdtempSync(join(tmpdir(), 'seektty-profile-'))
+  onTestFinished(() => rmSync(profile, { recursive: true, force: true }))
+  function plugin(name) {
+    const dir = join(profile, 'store/v11/links/@', name, '1.3.0', 'b'.repeat(64), 'node_modules', name)
+    const entry = join(dir, 'index.mjs')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(entry, 'export default import.meta.url')
+    const alias = join(dirname(profile), basename(profile).toUpperCase())
+    const suffix = '?reload=2#profile'
+    return {
+      request: pathToFileURL(entry.replace(profile, alias)).href + suffix,
+      registered: pathToFileURL(realpathSync.native(entry)).href + suffix,
+    }
+  }
+  const tui = plugin('seektty'), other = plugin('other')
+  const requests = [tui.request, other.request]
+  expect(run('', requests).modules).toEqual(requests)
+  expect(run(preload, requests).modules).toEqual([tui.registered, other.request])
+})
 it.each([
   ['a non-GVS installation', { gvs: false }],
   ['an unrelated Harness release', { version: '0.3.0-rc.4' }],

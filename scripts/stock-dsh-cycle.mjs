@@ -38,10 +38,9 @@ const packedRoot = mkdtempSync(join(tmpdir(), 'seektty-packed-launcher-'))
 const launcherHome = mkdtempSync(join(tmpdir(), 'seektty-launcher-home-'))
 // Stock Profiles use a hoisted linker. A true GVS fixture also needs the
 // isolated linker, otherwise the package itself never enters the link tree.
-// Harness registers linked Profile packages by their native directory name.
-// Give pnpm that spelling when it writes junction targets under a Windows
-// TEMP alias. Keep the Host and ordinary Profile paths exactly as supplied.
-const profileStore = join(realpathSync.native(home), 'store')
+// Keep any TEMP alias in the junction target so the launcher must reconcile
+// it with the native path Harness registers, including after reinstallation.
+const profileStore = join(home, 'store')
 const profileFlags = profileGvs
   ? ['--config.enable-global-virtual-store=true', '--config.node-linker=isolated', '--store-dir', profileStore]
   : [pnpmGvsFlag]
