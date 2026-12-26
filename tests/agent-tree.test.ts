@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { visibleWidth } from '@mariozechner/pi-tui'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/node-client'
 import { AgentTreeDock, owningAgentRoot, type AgentTreeSummary } from '../src/client/agent-tree.ts'
 import { interaction, setTheme } from '../src/client/theme.ts'
+import { setUiLocale } from '../src/client/locale.ts'
 import { BUILT_IN_THEMES } from '../src/client/theme-config.ts'
 import type {
   DirectSubagentCatalog,
@@ -59,12 +61,129 @@ async function settle(): Promise<void> {
 }
 
 afterEach(() => {
+  setUiLocale('zh')
   setTheme(BUILT_IN_THEMES.dark)
   vi.useRealTimers()
   vi.unstubAllEnvs()
 })
 
 describe('AgentTreeDock', () => {
+  it('keeps the reason readable in compact English layouts and drops stale waits on diagnostics', async () => {
+    setUiLocale('en')
+    vi.stubEnv('NO_COLOR', '1')
+    const catalogs = { root: catalog('root', [{ id: 'a', label: 'Very long label for the reviewer' }]) }
+    const adapter = presentation(catalogs)
+    adapter.publicStatusEvidence = sessionId => ({
+      support: 'supported',
+      value: { sessionId, evidence: [{ kind: 'pending-interaction', interaction: 'plan-review' }] },
+    })
+    const dock = new AgentTreeDock({ presentation: adapter, requestRender: vi.fn() })
+    dock.openOrFocus(id('root'))
+    await dock.loadChildren(id('root'))
+    for (const width of [24, 32, 52, 54, 100]) {
+      const lines = dock.render(width)
+      expect(lines[2]).toContain('Plan review')
+      expect(lines.join('')).toContain('F8')
+      expect(lines.every(line => visibleWidth(line) <= width)).toBe(true)
+      expect(dock.hitRegions({ col: 0, row: 0, width, height: lines.length }, 'native')).toEqual([])
+    }
+    catalogs.root = {
+      ...catalogs.root,
+      children: [{ entry: { kind: 'diagnostic', id: id('a'), reason: 'unavailable' } }],
+    }
+    await dock.loadChildren(id('root'))
+    expect(dock.node(id('a'))?.lifecycle).toBe('unavailable')
+    expect(dock.render(100).join('')).not.toMatch(/Plan review|F8/u)
+    dock.dispose()
+  })
+
+  it('ignores late callbacks from a previous root even when a child ID is reused', async () => {
+    const catalogs = { root: catalog('root', [{ id: 'a' }]), next: catalog('next', [{ id: 'a' }]) }
+    const adapter = presentation(catalogs)
+    const callbacks: Array<() => void> = []
+    adapter.subscribePublicStatus = (sessionId, notify) => {
+      callbacks.push(() => notify({ sessionId, evidence: [{ kind: 'pending-interaction', interaction: 'question' }] }))
+      return { support: 'supported', value: () => undefined }
+    }
+    const dock = new AgentTreeDock({ presentation: adapter, requestRender: vi.fn() })
+    dock.openOrFocus(id('root'))
+    await dock.loadChildren(id('root'))
+    dock.openOrFocus(id('next'))
+    await dock.loadChildren(id('next'))
+    expect(callbacks).toHaveLength(2)
+    callbacks[0]!()
+    expect(dock.node(id('a'))?.lifecycle).toBe('idle')
+    callbacks[1]!()
+    expect(dock.node(id('a'))?.lifecycle).toBe('waiting')
+    dock.dispose()
+  })
+
+  it('reveals a known nested wait without opening a transcript or refreshing unrelated branches', async () => {
+    const adapter = presentation({
+      root: catalog('root', [{ id: 'parent', hasChildren: true }, { id: 'other', hasChildren: true }]),
+      parent: catalog('parent', [{ id: 'nested' }]),
+    })
+    let pending = true
+    adapter.publicStatusEvidence = sessionId => ({
+      support: 'supported',
+      value: {
+        sessionId,
+        evidence: pending && sessionId === id('nested')
+          ? [{ kind: 'pending-interaction', interaction: 'question' }]
+          : [{ kind: 'session-running', running: false }],
+      },
+    })
+    const dock = new AgentTreeDock({ presentation: adapter, requestRender: vi.fn() })
+    dock.openOrFocus(id('root'))
+    await dock.loadChildren(id('root'))
+    dock.handleClick('chevron', id('parent'), 1)
+    await dock.loadChildren(id('parent'))
+    dock.handleClick('chevron', id('parent'), 1)
+    expect(dock.visibleRows().map(row => row.sessionId)).toEqual(['parent', 'other'])
+    dock.handleInput('\x1b[19~')
+    expect(dock.visibleRows().find(row => row.selected)?.sessionId).toBe('nested')
+    expect(dock.snapshotPresentation().expandedSessionIds).toEqual(['root', 'parent'])
+    expect(adapter.listDirectChildren).toHaveBeenCalledTimes(2)
+    expect(adapter.openChild).not.toHaveBeenCalled()
+    pending = false
+    dock.refreshVisibleStatus()
+    expect(dock.render(100).join('\n')).not.toContain('F8')
+    const before = dock.snapshotPresentation()
+    dock.handleClick('footer-pending', undefined, 1)
+    expect(dock.snapshotPresentation()).toEqual(before)
+    dock.dispose()
+  })
+
+  it('resurfaces a completed task waiting on a new interaction and clears it on root switch', async () => {
+    const adapter = presentation({
+      root: catalog('root', [{ id: 'task' }]), next: catalog('next', [{ id: 'fresh' }]),
+    })
+    let pending = false
+    adapter.publicStatusEvidence = sessionId => ({
+      support: 'supported',
+      value: {
+        sessionId,
+        evidence: pending && sessionId === id('task')
+          ? [{ kind: 'pending-interaction', interaction: 'approval' }]
+          : [{ kind: 'completion-notification', completed: true }],
+      },
+    })
+    const dock = new AgentTreeDock({ presentation: adapter, requestRender: vi.fn() })
+    dock.showCollapsedRoot(id('root'))
+    await dock.loadChildren(id('root'))
+    expect(dock.node(id('task'))?.lifecycle).toBe('completed')
+    pending = true
+    dock.refreshVisibleStatus()
+    expect(dock.node(id('task'))?.lifecycle).toBe('waiting')
+    expect(dock.render(100)[1]).toContain('待审批')
+    expect(dock.handleInput('\x1b[19~')).toEqual({ consumed: false })
+    dock.openOrFocus(id('next'))
+    await dock.loadChildren(id('next'))
+    expect(dock.render(100).join('\n')).not.toContain('F8')
+    expect(dock.handleInput('\r').openedSessionId).toBe('fresh')
+    dock.dispose()
+  })
+
   it('does not reserve collapsed rows until the Session has a subagent', async () => {
     vi.stubEnv('NO_COLOR', '1')
     const dock = new AgentTreeDock({

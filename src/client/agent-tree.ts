@@ -10,9 +10,11 @@ import {
   rootAgentAggregate,
   type AgentLifecycle,
   type AgentNodeView,
+  type AgentPendingInteraction,
   type AgentTreeState,
   type DirectSubagentCatalog,
   type SubagentPresentationCapabilities,
+  type SubagentPublicStatus,
 } from './subagent-presentation.ts'
 import type { AgentTreeMouseCommand, CellRect, HitRegion } from './mouse-hit-map.ts'
 import { background, color, escapeTerminalText, interaction, statusColor, surfaceRow } from './theme.ts'
@@ -77,7 +79,7 @@ interface PaintedRow {
   readonly chevronCol: number
 }
 
-type AgentTreeFooterCommand = 'footer-open' | 'footer-close'
+type AgentTreeFooterCommand = Extract<AgentTreeMouseCommand, `footer-${string}`>
 
 interface AgentTreeHoverTarget {
   readonly command: AgentTreeMouseCommand
@@ -111,6 +113,14 @@ function lifecycleLabel(lifecycle: AgentLifecycle): string {
     case 'unavailable': return color.danger(ui('不可用', 'unavailable'))
     case 'idle': return color.muted(ui('空闲', 'idle'))
     case 'unknown': return color.muted(ui('状态未知', 'unknown'))
+  }
+}
+
+function pendingLabel(interaction: AgentPendingInteraction): string {
+  switch (interaction) {
+    case 'approval': return ui('待审批', 'Approval')
+    case 'plan-review': return ui('待审计划', 'Plan review')
+    case 'question': return ui('待回答', 'Question')
   }
 }
 
@@ -229,6 +239,7 @@ export class AgentTreeDock implements Component, Focusable {
   private readonly summaries = new Map<SessionId, CachedSummary>()
   private readonly statusSubscriptions = new Map<SessionId, () => void>()
   private catalogSubscription: (() => void) | undefined
+  private rootCatalogDirty = false
   private summaryBytes = 0
   private renderTimer: ReturnType<typeof setTimeout> | undefined
   private paintedRows: readonly PaintedRow[] = []
@@ -301,6 +312,7 @@ export class AgentTreeDock implements Component, Focusable {
       this.rootToken += 1
       this.rootId = owningRootId
       this.tree = createAgentTreeState(owningRootId)
+      this.selectedId = undefined
       this.expanded.clear()
       this.expanded.add(owningRootId)
       this.viewportOffset = 0
@@ -382,35 +394,44 @@ export class AgentTreeDock implements Component, Focusable {
     return snapshot
   }
 
-  /** Re-read only already visible public status evidence; never opens a transcript. */
+  /** Refresh visible rows and known waits. Offscreen waits need no detail loads or subscriptions. */
   refreshVisibleStatus(): void {
     const tree = this.tree
-    if (tree === undefined) return
-    let next = tree
+    if (tree === undefined || this.suspended) return
     const sessionIds = this.open
       ? this.visibleRows(this.options.maxVisibleRows ?? DEFAULT_VISIBLE_ROWS, false).map(row => row.sessionId)
       : this.directRootSessionIds()
-    for (const sessionId of sessionIds) {
-      const status = this.options.presentation.publicStatusEvidence(sessionId)
-      if (status.support !== 'supported') continue
-      const now = this.now()
-      const statusRevision = ++this.revision
-      const lifecycle = deriveLifecycle(status.value.evidence).lifecycle
-      next = reduceAgentTree(next, {
-        kind: 'lifecycle',
-        rootSessionId: tree.rootSessionId,
-        sessionId,
-        lifecycle,
-        restart: lifecycle === 'running',
-        evidence: {
-          source: 'session', observedAt: now, revision: statusRevision,
-          id: `status:${sessionId}:${statusRevision}:${lifecycle}`,
-        },
-      })
+    const refresh = new Set(sessionIds)
+    for (const id of this.options.presentation.pendingSessionIds?.(tree.nodes.keys()) ?? []) refresh.add(id)
+    for (const node of tree.nodes.values()) {
+      if (node.lifecycle === 'waiting') refresh.add(node.sessionId)
     }
-    this.tree = next
+    for (const sessionId of refresh) {
+      const status = this.options.presentation.publicStatusEvidence(sessionId)
+      if (status.support === 'supported') this.applyStatus(status.value)
+    }
     this.syncStatusSubscriptions(sessionIds)
     this.scheduleRender()
+  }
+
+  private applyStatus(status: SubagentPublicStatus): void {
+    const tree = this.tree
+    const { sessionId, evidence } = status
+    const node = tree?.nodes.get(sessionId)
+    if (tree === undefined || node === undefined || node.issue !== undefined) return
+    const lifecycle = deriveLifecycle(evidence).lifecycle
+    const pending = evidence.find(item => item.kind === 'pending-interaction')?.interaction
+    if (node.lifecycle === lifecycle && node.pendingInteraction === pending) return
+    const revision = ++this.revision
+    this.tree = reduceAgentTree(tree, {
+      kind: 'lifecycle', rootSessionId: tree.rootSessionId, sessionId, lifecycle,
+      restart: lifecycle === 'running' || pending !== undefined,
+      ...(pending === undefined ? {} : { pendingInteraction: pending }),
+      evidence: {
+        source: 'session', observedAt: this.now(), revision,
+        id: `status:${sessionId}:${revision}:${lifecycle}`,
+      },
+    })
   }
 
   visibleRows(limit = this.options.maxVisibleRows ?? DEFAULT_VISIBLE_ROWS, loadDetails = true): AgentTreeVisibleRow[] {
@@ -473,7 +494,11 @@ export class AgentTreeDock implements Component, Focusable {
       this.focused ? color.accent : color.muted,
       barHovered,
     )
-    const activity = aggregate.activityPreview.map(item => item.label).join(' · ')
+    const pending = this.pendingNodes()
+    const preview = pending.find(node => node.sessionId === this.selectedId) ?? pending[0]
+    const activity = preview?.pendingInteraction !== undefined
+      ? `${pendingLabel(preview.pendingInteraction)} · ${escapeTerminalText(preview.label ?? preview.sessionId)}`
+      : aggregate.activityPreview.map(item => escapeTerminalText(item.label)).join(' · ')
     const mouseHint = this.options.mouseMode?.() === 'native'
       ? '/subagents'
       : ui('点击展开 · /subagents', 'click to expand · /subagents')
@@ -499,7 +524,8 @@ export class AgentTreeDock implements Component, Focusable {
       const continuation = row.node.continuation === 'available'
         ? ui('可继续', 'continuable')
         : row.node.continuation === 'stale' ? ui('只读', 'read-only') : undefined
-      const rawSummary = [row.summary === undefined ? undefined : escapeTerminalText(row.summary), continuation, row.node.partial ? ui('部分结果', 'partial result') : undefined]
+      const reason = row.node.pendingInteraction === undefined ? undefined : pendingLabel(row.node.pendingInteraction)
+      const rawSummary = [reason, row.summary === undefined ? undefined : escapeTerminalText(row.summary), continuation, row.node.partial ? ui('部分结果', 'partial result') : undefined]
         .filter(Boolean).join(' · ')
       const summary = rawSummary
       const marker = row.selected ? '❯ ' : '  '
@@ -511,9 +537,11 @@ export class AgentTreeDock implements Component, Focusable {
         const treeWidth = Math.max(24, Math.floor(width * 0.48))
         const summaryWidth = Math.max(0, width - treeWidth - statusWidth - 2)
         content = `${fitRow(treeText, treeWidth)}  ${fitRow(lifecycleLabel(row.node.lifecycle), statusWidth)}${fitRow(summary, summaryWidth)}`
-      } else if (width >= 32) {
-        const statusWidth = 10
-        content = `${fitRow(treeText, Math.max(0, width - statusWidth))}${fitRow(lifecycleLabel(row.node.lifecycle), statusWidth)}`
+      } else if (width >= 32 || reason !== undefined) {
+        const statusWidth = reason === undefined ? 10 : Math.min(visibleWidth(reason), Math.max(0, width - 3))
+        const status = reason === undefined ? lifecycleLabel(row.node.lifecycle) : statusColor.waiting(reason)
+        const gap = reason === undefined ? '' : ' '
+        content = `${fitRow(treeText, Math.max(0, width - statusWidth - gap.length))}${gap}${fitRow(status, statusWidth)}`
       } else {
         content = `${treeText} ${lifecycleLabel(row.node.lifecycle)}`
       }
@@ -534,7 +562,7 @@ export class AgentTreeDock implements Component, Focusable {
           : ui('  当前没有子 Agent', '  No subagents yet'), width), width))
     }
     const footerRow = rendered.length
-    const footer = renderActionFooter(this.footerActions(), width, this.hoveredFooter(), {
+    const footer = renderActionFooter(this.footerActions(pending.length), width, this.hoveredFooter(), {
       idPrefix: 'agent-tree',
       zIndex: 32,
       action: command => ({ kind: 'agent-tree', command }),
@@ -641,7 +669,7 @@ export class AgentTreeDock implements Component, Focusable {
 
   handleClick(command: AgentTreeMouseCommand, sessionId: SessionId | undefined, count: number): AgentTreeInputResult {
     this.textSelection = undefined
-    if (command === 'footer-open' || command === 'footer-close') return this.activateFooter(command)
+    if (command === 'footer-open' || command === 'footer-close' || command === 'footer-pending') return this.activateFooter(command)
     if (command === 'bar') {
       if (this.open) this.collapse()
       else return { consumed: true, requestedOpen: true }
@@ -666,7 +694,8 @@ export class AgentTreeDock implements Component, Focusable {
   }
 
   handleInput(data: string): AgentTreeInputResult {
-    if (!this.open || !this.focused) return { consumed: false }
+    if (!this.open || !this.focused || this.suspended) return { consumed: false }
+    if (matchesKey(data, Key.f8)) return this.activateFooter('footer-pending')
     if (matchesKey(data, Key.escape)) {
       return this.activateFooter('footer-close')
     }
@@ -721,19 +750,57 @@ export class AgentTreeDock implements Component, Focusable {
 
   private hoveredFooter(): AgentTreeFooterCommand | undefined {
     const command = this.hoveredTarget?.command
-    return command === 'footer-open' || command === 'footer-close' ? command : undefined
+    return command === 'footer-open' || command === 'footer-close' || command === 'footer-pending' ? command : undefined
   }
 
-  private footerActions(): readonly ActionFooterItem<AgentTreeFooterCommand>[] {
-    return [
+  private footerActions(waiting: number): readonly ActionFooterItem<AgentTreeFooterCommand>[] {
+    const actions: ActionFooterItem<AgentTreeFooterCommand>[] = [
       { command: 'footer-open', key: 'Enter', label: ui('打开', 'Open'), enabled: this.selectedId !== undefined },
       { command: 'footer-close', key: 'Esc', label: ui('关闭', 'Close'), enabled: true },
     ]
+    if (waiting > 0) actions.push({
+      command: 'footer-pending', key: 'F8', label: ui('定位待处理', 'Next pending'), enabled: true,
+    })
+    return actions
+  }
+
+  /** Keep discovery order stable even when running siblings move around. */
+  private pendingNodes(): AgentNodeView[] {
+    const tree = this.tree
+    if (tree === undefined) return []
+    return [...tree.nodes.values()].filter(node => {
+      if (node.lifecycle !== 'waiting' || node.issue !== undefined) return false
+      let parent = node.parentSessionId
+      const visited = new Set<SessionId>()
+      while (parent !== tree.rootSessionId) {
+        if (parent === undefined || visited.has(parent)) return false
+        visited.add(parent)
+        const ancestor = tree.nodes.get(parent)
+        if (!ancestor?.hasChildren || ancestor.issue !== undefined) return false
+        parent = ancestor.parentSessionId
+      }
+      return true
+    })
   }
 
   private activateFooter(command: AgentTreeFooterCommand): AgentTreeInputResult {
-    const action = this.footerActions().find(candidate => candidate.command === command)
+    if (!this.open || this.suspended) return { consumed: false }
+    const pending = this.pendingNodes()
+    const action = this.footerActions(pending.length).find(candidate => candidate.command === command)
     if (action?.enabled !== true) return { consumed: true }
+    if (command === 'footer-pending') {
+      const index = pending.findIndex(node => node.sessionId === this.selectedId)
+      const target = pending[(index + 1) % pending.length]
+      if (target === undefined) return { consumed: true }
+      let parent = target.parentSessionId
+      while (parent !== undefined && parent !== this.rootId) {
+        this.expanded.add(parent)
+        parent = this.tree?.nodes.get(parent)?.parentSessionId
+      }
+      this.focused = true
+      this.select(target.sessionId)
+      return { consumed: true }
+    }
     if (command === 'footer-open') {
       return this.selectedId === undefined
         ? { consumed: true }
@@ -817,6 +884,7 @@ export class AgentTreeDock implements Component, Focusable {
     const key = `${root}:${parentSessionId}:${requestRevision}`
     const existing = [...this.inflight.entries()].find(([candidate]) => candidate.startsWith(`${root}:${parentSessionId}:`))?.[1]
     if (existing !== undefined) return existing.promise
+    if (parentSessionId === root) this.rootCatalogDirty = false
     this.revision = requestRevision
     const token = this.rootToken
     const controller = new AbortController()
@@ -857,7 +925,14 @@ export class AgentTreeDock implements Component, Focusable {
         })
         this.scheduleRender()
       })
-      .finally(() => { this.inflight.delete(key) })
+      .finally(() => {
+        this.inflight.delete(key)
+        // Multiple list notifications can arrive after a read captured its
+        // snapshot. Coalesce them into one local reread, never a Host refresh.
+        if (parentSessionId === root && this.rootCatalogDirty && !controller.signal.aborted) {
+          return this.loadChildren(root, token, false)
+        }
+      })
     this.inflight.set(key, { token, controller, promise })
     return promise
   }
@@ -941,27 +1016,25 @@ export class AgentTreeDock implements Component, Focusable {
     if (this.suspended || (!this.open && !visibleWhileCollapsed) || this.statusSubscriptions.has(sessionId)) return
     const subscribe = this.options.presentation.subscribePublicStatus
     if (subscribe === undefined) return
+    let listening = true
     this.statusSubscriptions.set(sessionId, () => undefined)
     const result = subscribe(sessionId, (status) => {
+      if (!listening || status.sessionId !== sessionId) return
       const tree = this.tree
       const directWhileCollapsed = !this.open && tree?.nodes.get(sessionId)?.parentSessionId === this.rootId
       if ((!this.open && !directWhileCollapsed) || tree === undefined || !this.statusSubscriptions.has(sessionId)) return
-      const now = this.now()
-      const statusRevision = ++this.revision
-      const lifecycle = deriveLifecycle(status.evidence).lifecycle
-      this.tree = reduceAgentTree(tree, {
-        kind: 'lifecycle', rootSessionId: tree.rootSessionId, sessionId,
-        lifecycle,
-        restart: lifecycle === 'running',
-        evidence: {
-          source: 'session', observedAt: now, revision: statusRevision,
-          id: `subscription:${sessionId}:${statusRevision}:${lifecycle}`,
-        },
-      })
+      this.applyStatus(status)
       this.scheduleRender()
     })
-    if (result.support === 'supported') this.statusSubscriptions.set(sessionId, result.value)
-    else this.statusSubscriptions.delete(sessionId)
+    if (result.support === 'supported') {
+      this.statusSubscriptions.set(sessionId, () => {
+        listening = false
+        result.value()
+      })
+    } else {
+      listening = false
+      this.statusSubscriptions.delete(sessionId)
+    }
   }
 
   private syncStatusSubscriptions(visible: readonly SessionId[]): void {
@@ -984,8 +1057,13 @@ export class AgentTreeDock implements Component, Focusable {
     const subscribe = this.options.presentation.subscribeDirectChildren
     if (root === undefined || this.suspended || this.catalogSubscription !== undefined || subscribe === undefined) return
     const token = this.rootToken
-    const result = subscribe(root, () => {
+    const result = subscribe(root, change => {
       if (this.suspended || this.rootId !== root || this.rootToken !== token) return
+      if (change === 'status') {
+        this.refreshVisibleStatus()
+        return
+      }
+      this.rootCatalogDirty = true
       void this.loadChildren(root, token, false)
     })
     if (result.support === 'supported') this.catalogSubscription = result.value

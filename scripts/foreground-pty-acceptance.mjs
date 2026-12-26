@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import crossSpawn from 'cross-spawn'
+import { load } from 'js-yaml'
 
 const { DSH_BIN, DSH_ENTRY, SEEKTTY_SPEC } = process.env
 const useTmux = process.env.SEEKTTY_TEST_TMUX === '1'
@@ -22,22 +23,30 @@ const installed = crossSpawn.sync(DSH_BIN, ['plugin', '--profile', 'tui', 'add',
 assert.equal(installed.status, 0, installed.stderr)
 // Read after a filesystem notification, never in the 50ms assertion poll.
 // Polling an atomically replaced file can itself provoke Windows sharing errors.
-let savedSettings = ''
+const profile = join(home, 'profiles', 'tui')
+const patch = 'cordis.patch.yml'
+let savedSettings = []
 let settingsTimer
 const readSettings = () => {
-  try { savedSettings = readFileSync(join(home, 'settings.yaml'), 'utf8') } catch { /* not created yet */ }
+  try {
+    const rows = load(readFileSync(join(profile, patch), 'utf8'))
+    savedSettings = Array.isArray(rows) ? rows : []
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    savedSettings = []
+  }
 }
-readSettings()
-const settingsWatcher = watch(home, (_event, filename) => {
-  if (String(filename) !== 'settings.yaml') return
+const settingsWatcher = watch(profile, (_event, filename) => {
+  if (filename != null && String(filename) !== patch) return
   clearTimeout(settingsTimer)
   settingsTimer = setTimeout(readSettings, 50)
 })
 settingsWatcher.unref()
-const settings = () => savedSettings
+readSettings()
 const saved = expected => {
-  try { return Object.entries(expected).every(([key, value]) => new RegExp(`${key}: ['"]?${value}`, 'u').test(settings())) }
-  catch { return false }
+  const id = 'mouseMode' in expected ? 'seektty-behavior' : 'seektty-appearance'
+  const config = savedSettings.find(row => row?.id === id)?.config
+  return Object.entries(expected).every(([key, value]) => config?.[key] === value)
 }
 
 async function openPty(command, args, options) {
@@ -116,7 +125,7 @@ async function cycle(restarted) {
     child.write(value)
     await delay(150)
     child.write('\r')
-    // Let the atomic settings transaction close before polling settings.yaml;
+    // Let the atomic Profile patch transaction close before checking its contents;
     // opening it continuously can race Windows replacement-file rename.
     await delay(350)
   }
@@ -201,7 +210,7 @@ async function cycle(restarted) {
       await delay(500)
       if (!useTmux) {
         const returned = plain(output.slice(since))
-        assert(!/SeekTTY:\s+1\.2\.5/u.test(returned), 'returning to the same native buffer must not replay the welcome/history')
+        assert(!/SeekTTY:\s+\d+\.\d+\.\d+/u.test(returned), 'returning to the same native buffer must not replay the welcome/history')
       }
     }
     child.write('\u0003')
