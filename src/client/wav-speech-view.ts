@@ -2,7 +2,7 @@
 import type { OverlayPrompts } from './overlays.ts'
 import { ui } from './locale.ts'
 import { escapeTerminalText } from './theme.ts'
-import { WavSpeechController } from './wav-speech.ts'
+import { speechUnavailableReason, WavSpeechController } from './wav-speech.ts'
 import type { SpeechProvider } from './speech-contract.ts'
 const safe = (text: string) => escapeTerminalText(text).replace(/\u001b\[[0-9;:]*m/gu, '')
 const title = () => ui('WAV 转写 · 实验性', 'WAV transcription · Experimental')
@@ -11,8 +11,10 @@ const title = () => ui('WAV 转写 · 实验性', 'WAV transcription · Experime
 export function speechProviderDetail(provider: SpeechProvider): string {
   const state = provider.preparation
   const estimate = provider.setupEstimate
+  const reason = speechUnavailableReason(provider)
   return [safe(provider.name), `${provider.location} · ${provider.languages.map(safe).join(', ')}`,
     `Host: ${state.phase}${state.step === undefined ? '' : ` · ${safe(state.step)}`}`,
+    ...(reason ? [reason] : []),
     ...(state.phase === 'downloading' ? [`${safe(state.resource ?? '')}: ${String(state.completedBytes)} / ${state.totalBytes === undefined ? ui('总字节未知', 'total bytes unknown') : String(state.totalBytes)} bytes`] : []),
     ...(state.message === undefined ? [] : [safe(state.message)]),
     ...(state.download === undefined ? [] : [`${safe(state.download.resource)} · ${safe(state.download.source)} · ${safe(state.download.reason)}`]),

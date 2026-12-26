@@ -1,4 +1,4 @@
-> **Release compatibility:** The current tested Host is official `0.2.0-rc.2`. SeekTTY `1.3.0` is paired with that Host. See the [release notes](docs/release-v1.3.0.md) for changes and installation, and the [verification record](docs/release-v1.3.0-verification.md) for exact package evidence.
+> **Development checkout** — The current tested Host is official `0.3.0-rc.5`. Build this checkout locally. The published SeekTTY `1.3.0` package still targets `0.2.0-rc.2`. See the [release notes](docs/release-v1.3.0.md) and [verification record](docs/release-v1.3.0-verification.md).
 
 <div align="center">
 
@@ -10,8 +10,8 @@
 
 <p>
   <a href="https://github.com/Hilbert-beinghappy/seektty/releases"><img src="https://img.shields.io/badge/Version-1.3.0-orange" alt="Version 1.3.0"></a>
-  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-5B5BD6" alt="DeepSeek Harness 0.2.0-rc.2">
-  <img src="https://img.shields.io/badge/Node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22.19 or newer">
+  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.5-5B5BD6" alt="DeepSeek Harness 0.3.0-rc.5">
+  <img src="https://img.shields.io/badge/Node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-339933?logo=nodedotjs&logoColor=white" alt="Node.js ^24.22.3 || >=26.13.1">
   <a href="https://github.com/Hilbert-beinghappy/seektty/actions"><img src="https://github.com/Hilbert-beinghappy/seektty/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow" alt="MIT License"></a>
 </p>
@@ -44,10 +44,10 @@ For requirements that still need definition, the optional [Clarify Host plugin](
 
 ## Development checkout
 
-Build and install a local SeekTTY package from the repository root:
+Use Node.js `^24.22.3` or `>=26.13.1` and pnpm `11.7.0`. Build and install a local SeekTTY package from the repository root.
 
 ```sh
-pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.2.0-rc.2
+pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.3.0-rc.5
 pnpm install --frozen-lockfile
 pnpm run build
 pnpm pack
@@ -172,7 +172,7 @@ See [Compatibility and verification](#compatibility-and-verification) for the ac
 
 SeekTTY reads these catalogs from the active Harness Profile. Unsupported optional capabilities degrade safely while dedicated terminal views continue to evolve.
 
-Permission changes use the native Host command and its execution result. The menu closes on success; failures remain visible in the menu for retry. Full-access and unknown presets still require confirmation, and a session switch invalidates an open permission selection. The command adapter uses the tested dsh `0.2.0-rc.2` contract; unknown contracts are rejected without retrying a possibly executed command.
+Permission changes use the native Host command and its execution result. The menu closes on success; failures remain visible in the menu for retry. Full-access and unknown presets still require confirmation, and a session switch invalidates an open permission selection. The command adapter uses the tested dsh `0.3.0-rc.5` contract; unknown contracts are rejected without retrying a possibly executed command.
 
 ## First-run API key setup
 
@@ -418,7 +418,7 @@ dsh plugin --profile tui remove --config.enable-global-virtual-store=false seekt
 pnpm remove --global --config.enable-global-virtual-store=false seektty
 ```
 
-## Optional native capabilities (Harness 0.2.0-rc.2)
+## Optional native capabilities (Harness 0.3.0-rc.5)
 
 The package includes explicit companion bundles under `optional/`: `creator`,
 `browser-playwright-mcp`, `browser-chrome-devtools-mcp`, `browser-stagehand-native`,
@@ -430,7 +430,7 @@ Stagehand needs its own supported model/key, and Cua/browser applications own
 installation and OS permissions. Cancellation cannot undo completed OS actions.
 
 For WAV transcription, explicitly install/enable the official
-`@deepseek-ai/dsh-experimental-voice-input-bundle@0.2.0-rc.2`, then run `/speech wav`.
+`@deepseek-ai/dsh-experimental-voice-input-bundle@0.3.0-rc.5`, then run `/speech wav`.
 The terminal accepts 16kHz mono PCM16 WAV up to 4MiB/120s (or smaller Host limits).
 Model preparation and transcript insertion each require confirmation. A transcript
 replaces the captured composer selection and supports undo; it never sends a message
@@ -451,14 +451,14 @@ uses guarded draft insertion and never sends the plugin output automatically.
 
 ## Compatibility and verification
 
-The current tested Host is official `0.2.0-rc.2`. The [0.2 adaptation record](docs/dsh-0.2.0-rc.2-adaptation.md) documents that version's validation. Published release evidence is listed separately below.
+See the [0.3 migration notes](docs/dsh-0.3.0-rc.5-adaptation.md) for this checkout and the [0.2 adaptation record](docs/dsh-0.2.0-rc.2-adaptation.md) for the published release.
 
 | Boundary | Version |
 | --- | --- |
-| Node.js | `^22.19.0 || >=24` |
-| Declared minimum Harness Host | `0.2.0-rc.2` |
-| Current tested Harness Host | `0.2.0-rc.2` |
-| pnpm 11 layout adapter | pnpm `11.7.0`; dsh `0.2.0-rc.2`; GVS disabled per mutation |
+| Node.js | `^24.22.3` or `>=26.13.1` |
+| Declared minimum Harness Host | `0.3.0-rc.5` |
+| Current tested Harness Host | `0.3.0-rc.5` |
+| pnpm 11 layout adapter | pnpm `11.7.0`; dsh `0.3.0-rc.5`; GVS disabled per mutation |
 | Last jointly accepted Clarify release stack | dsh `0.1.0-rc.8` + SeekTTY `1.2.0` + Auxiliary Runtime `0.1.0` + Clarify `0.2.1` |
 | Current release | SeekTTY `1.3.0` on official dsh `0.2.0-rc.2`; native terminal workflows, file/input extensions, and optional compositions |
 

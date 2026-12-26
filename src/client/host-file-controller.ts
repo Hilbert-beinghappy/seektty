@@ -1,4 +1,4 @@
-/** Host execution-world file ports, tested against dsh 0.2.0-rc.2. Never reads client files. */
+/** Host execution-world file ports, tested against dsh 0.3.0-rc.5. Never reads client files. */
 import { posix, win32 } from 'node:path'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -14,11 +14,11 @@ export interface HostByteOptions { readonly baseFile?: string; readonly range?: 
 export interface HostDirectory { readonly path: string; readonly entries: readonly { readonly name: string; readonly type: 'file' | 'directory' | 'other'; readonly size?: number }[]; readonly truncated: boolean }
 export type HostFileMethod = 'read' | 'stat' | 'readBytes' | 'list' | 'changes'
 /** Published rc.2 boundary fact, not a capability inferred from a provider name or sandboxMode. */
-export const HOST_FILE_READ_BOUNDARY = Object.freeze({ testedDsh: '0.2.0-rc.2', atomicStrictConfined: false as const })
+export const HOST_FILE_READ_BOUNDARY = Object.freeze({ testedDsh: '0.3.0-rc.5', atomicStrictConfined: false as const })
 export const HOST_FILE_READ_NOTICE = 'Host reads use backend authorization. Workspace path checks do not provide atomic confinement during directory or symlink changes.'
 export function strictFileConfinementReason(strictConfined: boolean | undefined): string | undefined {
   if (strictConfined === undefined || strictConfined === false) return undefined
-  if (strictConfined === true) return 'Strict workspace confinement is unavailable: official dsh 0.2.0-rc.2 file ports provide path-based reads, without an atomic confined-read handle'
+  if (strictConfined === true) return 'Strict workspace confinement is unavailable: official dsh 0.3.0-rc.5 file ports provide path-based reads, without an atomic confined-read handle'
   return 'Unknown strictConfined requirement; Host file operation is disabled'
 }
 export interface HostFilePorts {

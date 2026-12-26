@@ -1,4 +1,4 @@
-/** Agent-scoped file receipts and path references: published dsh 0.2.0-rc.2. */
+/** Agent-scoped file receipts and path references: published dsh 0.3.0-rc.5. */
 import { open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { basename } from 'node:path'
@@ -6,7 +6,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { EncodedFileUploadRequest, FileUploadValue } from '@deepseek-ai/dsh-client-file-upload/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { SessionOpenWorkspacePathRequest, SessionOpenWorkspacePathValue } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { DesktopFileOpenRequest, DesktopFileOpenValue } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { escapeTerminalText } from './theme.ts'
 import { RemoteOperationScope, remoteValue } from './remote-operation.ts'
 
@@ -15,7 +15,7 @@ export interface FileReferenceCandidate { readonly path: string; readonly kind: 
 export interface FileAttachmentRemote {
   readonly fileUploads?: { upload(agentId: SessionId, request: EncodedFileUploadRequest, signal?: AbortSignal): Promise<RemoteResult<FileUploadValue>> }
   readonly fileReferences?: { list(agentId: SessionId, query: string, signal?: AbortSignal): Promise<RemoteResult<FileReferenceCandidate[]>> }
-  readonly session?: { openWorkspacePath(request: SessionOpenWorkspacePathRequest, signal?: AbortSignal): Promise<RemoteResult<SessionOpenWorkspacePathValue>> }
+  readonly session?: { openWorkspacePath(request: DesktopFileOpenRequest, signal?: AbortSignal): Promise<RemoteResult<DesktopFileOpenValue>> }
 }
 export interface FileAttachmentBudget { readonly maxFileBytes: number; readonly maxTotalBytes: number; readonly maxFiles: number }
 export interface StagedFile { readonly receiptId: FileUploadValue['receiptId']; readonly file: FileAttachmentRef }

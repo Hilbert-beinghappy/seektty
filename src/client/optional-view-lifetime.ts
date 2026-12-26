@@ -1,4 +1,4 @@
-/** Observation lifetime shared by optional rc.2 domain views. No domain state is owned here. */
+/** Observation lifetime shared by optional rc.5 domain views. No domain state is owned here. */
 import { linkedManagementSignal, observeManagement } from './management-lifetime.ts'
 import type { OverlayPrompts } from './overlays.ts'
 export interface OptionalViewScope { readonly sessionId: string; readonly generation: number; readonly ready: boolean }

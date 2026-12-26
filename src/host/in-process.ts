@@ -1,6 +1,8 @@
 /** Network-free Host/Client carrier for one-process product surfaces. */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import { createRequire } from 'node:module'
+import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import type { RpcResult } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type {
   ClientConnectionRpc,
@@ -10,6 +12,7 @@ import type {
   HostConnectionHandle,
   HostConnectionRpc,
 } from '@deepseek-ai/dsh-client-connection'
+import { terminalPeer } from './terminal-peer.ts'
 import { ConnectionRpcRegistry } from './rpc-registry.ts'
 
 /** Exact Fetch seam published by dsh-client-connection 0.1.5-rc.1. */
@@ -30,7 +33,7 @@ declare module '@deepseek-ai/cordis' {
 /** Host handle exposed by the network-free Connection carrier. */
 export interface InProcessConnectionHandle extends HostConnectionHandle {
   /** Client caller paired with this exact Host registry. */
-  readonly clientRpc: ClientConnectionRpc
+  clientRpcFor(owner: Context): ClientConnectionRpc
 }
 
 /**
@@ -41,6 +44,14 @@ export interface InProcessConnectionHandle extends HostConnectionHandle {
 export class InProcessConnectionService extends Service implements InProcessConnectionHandle {
   private readonly registry = new ConnectionRpcRegistry()
   private readonly fetchRoutes = new Map<string, NativeFetchRoute>()
+
+  /** Match the official 0.3 Connection lifecycle. The client alias is a
+   * transport snapshot, so resolve Peer from the hosting dsh installation. */
+  createPeer(options: Parameters<HostConnectionHandle['createPeer']>[0]): PeerScope {
+    const { Peer }: { Peer: new (owner: Context, options: Parameters<HostConnectionHandle['createPeer']>[0]) => PeerScope }
+      = createRequire(import.meta.url)('@deepseek-ai/dsh-client-connection')
+    return new Peer(this.ctx, options)
+  }
 
   /** Host-owned streaming upload routes remain entirely in-process. */
   get fetch() {
@@ -71,9 +82,10 @@ export class InProcessConnectionService extends Service implements InProcessConn
   }
 
   /** Client caller paired with this service's registry. */
-  readonly clientRpc: ClientConnectionRpc = {
-    call: (channel, endpoint, payload, signal) =>
-      this.call(channel, endpoint, payload, signal),
+  clientRpcFor(owner: Context): ClientConnectionRpc {
+    const peer = terminalPeer(owner)
+    return { call: (channel, endpoint, payload, signal) =>
+      this.call(channel, endpoint, payload, peer, signal) }
   }
 
   /**
@@ -123,19 +135,18 @@ export class InProcessConnectionService extends Service implements InProcessConn
     channel: string,
     endpoint: string,
     payload: unknown,
-    signal?: AbortSignal,
+    peer: PeerScope,
+    caller?: AbortSignal,
   ): Promise<RpcResult<unknown>> {
-    signal?.throwIfAborted()
+    const signal = caller ? AbortSignal.any([caller, peer.signal]) : peer.signal
+    signal.throwIfAborted()
     try {
-      if (signal === undefined) {
-        return await this.registry.dispatch(channel, endpoint, payload, new AbortController().signal)
-      }
       return await abortInProcessCall(
-        inner => this.registry.dispatch(channel, endpoint, payload, inner),
+        inner => this.registry.dispatch(channel, endpoint, payload, inner, peer),
         signal,
       )
     } catch (error) {
-      if (signal?.aborted === true) throw abortReason(signal)
+      if (signal.aborted) throw abortReason(signal)
       throw new Error(
         `transport failure for ${channel}/${endpoint}: handler failure: ${String(error)}`,
         { cause: error },

@@ -1,4 +1,4 @@
-/** Experimental Agent Team read-only board, exactly dsh-experimental-agent-team 0.2.0-rc.2. */
+/** Read-only board for dsh-agent-team 0.3.0-rc.5. */
 import { z } from 'zod'
 import type { ArtifactEvent } from './session-artifacts.ts'
 import { artifactJson } from './session-artifacts.ts'
@@ -6,7 +6,7 @@ import type { OverlayPrompts } from './overlays.ts'
 import { OptionalViewLifetime, domainCommand, domainProgress, type OptionalViewSource } from './optional-view-lifetime.ts'
 const id = z.string().min(1)
 const membership = z.object({ id, rootSessionId: id, role: z.enum(['lead', 'teammate']), name: z.string() })
-const member = z.object({ id, name: z.string(), role: z.enum(['lead', 'teammate']), status: z.enum(['running', 'inactive', 'provisioning', 'failed']), description: z.string().optional(), provider: z.string().optional(), context: z.enum(['fresh', 'fork']).optional(), model: z.string().optional(), diagnostics: z.array(z.string()) }).passthrough()
+const member = z.object({ id, name: z.string(), role: z.enum(['lead', 'teammate']), status: z.enum(['running', 'inactive', 'provisioning', 'failed', 'unavailable']), description: z.string().optional(), provider: z.string().optional(), context: z.enum(['fresh', 'fork']).optional(), model: z.string().optional(), diagnostics: z.array(z.string()) }).passthrough()
 const task = z.object({ id, revision: z.number().int().positive(), subject: z.string(), description: z.string(), status: z.enum(['pending', 'in_progress', 'completed', 'deleted']), blockedBy: z.array(id), writeScopes: z.array(z.string()), ownerName: z.string().optional(), ready: z.boolean(), writeScopeWarnings: z.array(z.string()) }).passthrough()
 const teamBoard = z.object({ membership, members: z.array(member), tasks: z.array(task) })
 export type TeamBoard = z.infer<typeof teamBoard>
@@ -93,9 +93,9 @@ async function teamBoardCommandFlow(controller: TeamBoardController, overlays: O
   const scope = controller.key()
   let board: Awaited<ReturnType<TeamBoardController['read']>> | undefined
   while (controller.key() === scope) {
-    board ??= await domainProgress(overlays, 'Agent Team · experimental', signal => controller.read(signal))
+    board ??= await domainProgress(overlays, 'Agent Team', signal => controller.read(signal))
     if (board === undefined) return
-    const choice = await overlays.select({ title: `Team ${board.membership.name} · ${board.membership.role}`, detail: 'Experimental read-only Host board. Team membership is distinct from subagent ancestry.', choices: [
+    const choice = await overlays.select({ title: `Team ${board.membership.name} · ${board.membership.role}`, detail: 'Read-only tasks from the enabled Team. Roster reflects the current subagent tree.', choices: [
       { id: 'roster', label: `Roster (${board.members.length})` }, { id: 'tasks', label: `Tasks (${board.tasks.length})` },
       { id: 'mailbox', label: `Mailbox evidence (${board.mailbox.rows.length})`, description: board.mailbox.complete ? 'Complete Lead journal' : 'Partial/invalid Lead journal; missing deliveries remain unknown' },
       { id: 'refresh', label: 'Refresh authoritative board' },

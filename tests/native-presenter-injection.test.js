@@ -15,10 +15,10 @@ it('resolves cold presenters from a real Cordis consumer using the runner depend
   const services = {
     agents: { get: () => undefined },
     agentPresets: { acquireScope },
-    sessionQuery: { observeSession: async () => ({
+    sessionQuery: { readSession: async () => ({ session: { id: 'cold' }, inheritedEventCount: 0, events: [] }),
+      observeSession: async () => ({
       projections: { values: { agentPreset: 'standard' } }, [Symbol.dispose]: released,
     }) },
-    sessionController: { inspect: async () => ({ meta: { id: 'cold' }, events: [] }) },
     tools: { get: () => undefined },
   }
   for (const name of new Set([...inject, ...Object.keys(services)])) {

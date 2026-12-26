@@ -44,6 +44,25 @@ it('Host root preparation rejects unknown scope and late Session cwd changes wit
   await bridge.prepareRoot('synthetic-host-file-session', signal)
   expect(bridge.workspaceRoot('synthetic-host-file-session')).toBe(await realpath(join(root, 'other')))
 })
+it('invalidates a cached workspace root when the live policy moves without rewriting the Session header', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'seektty-host-files-public-')); cleanup.push(() => rm(root, { recursive: true, force: true }))
+  const other = join(root, 'other')
+  await mkdir(other)
+  const native = await workspaceFilePublicHost(stock, root); cleanup.push(native.close)
+  const bridge = createSessionManagementPorts(native.ctx).artifacts, signal = new AbortController().signal
+  const id = 'synthetic-host-file-session'
+  await bridge.prepareRoot(id, signal)
+  native.policy.current = other
+  expect(native.sessions.cwd).toBe(root)
+  expect(bridge.workspaceRoot(id)).toBeUndefined()
+  expect(bridge.gate('read', id).available).toBe(false)
+  await bridge.prepareRoot(id, signal)
+  expect(bridge.workspaceRoot(id)).toBe(await realpath(other))
+  native.policy.resolve = () => { throw new Error('workspace unavailable') }
+  expect(bridge.workspaceRoot(id)).toBeUndefined()
+  expect(bridge.gate('read', id).available).toBe(false)
+  await expect(bridge.prepareRoot(id, signal)).rejects.toThrow('workspace unavailable')
+})
 it('file context copies only native canonical identity, awaits clipboard, and never calls the old local reader', async () => {
   const f = hostFilesFixture(), localRead = vi.fn(), localResolve = vi.fn(), copy = vi.fn(async () => {})
   const script = scriptedOverlays([]), notice = vi.fn()

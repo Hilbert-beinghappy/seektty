@@ -1,5 +1,4 @@
-/** rc.2 listChildren is a durable identity projection, while listDescendants
- * supplies native UI activity/diagnostic rows. subagents.list lists provider names. */
+/** listDescendants supplies activity and diagnostics. subagents.list lists provider names. */
 import { symbols, type Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { subagentListRequestSchema, subagentListValueSchema } from '../../vendor/api-contract/api/subagents.schema.js'
@@ -13,7 +12,7 @@ export async function readNativeSubagentCatalog(ctx: Context, payload: unknown, 
   const service: unknown = ctx.get('subagents' as never)
   if (service === undefined || service === null) throw new Error('Native Subagent catalog service is unavailable')
   const list: unknown = Reflect.get(Object(service), 'listDescendants')
-  if (typeof list !== 'function') throw new Error('Native listDescendants Host method is unavailable (tested dsh 0.2.0-rc.2)')
+  if (typeof list !== 'function') throw new Error('Native listDescendants Host method is unavailable (tested dsh 0.3.0-rc.5)')
   const agents = ctx.get('agents')
   if (agents === undefined) throw new Error('Native Agent residency is unavailable')
   const parent = agents.get(SessionId(parentSessionId)), parentIdentity = identity(parent), serviceIdentity = identity(service)
@@ -26,6 +25,11 @@ export async function readNativeSubagentCatalog(ctx: Context, payload: unknown, 
     if (typeof parent !== 'string' || !Number.isSafeInteger(depth) || (depth as number) < 1) throw new Error('Malformed native descendant address')
     if ((parent === parentSessionId) !== (depth === 1)) throw new Error('Inconsistent native direct-parent address')
     return parent === parentSessionId
+  }).map(row => {
+    // External executions have no local Session. Keep their place in the catalog
+    // without advertising history or continuation through the terminal contract.
+    if (row.kind === 'child' && row.mode === 'external') return { kind: 'diagnostic', id: row.id, reason: 'unsupported' }
+    return row
   })
   signal.throwIfAborted()
   const current = ctx.get('agents')?.get(SessionId(parentSessionId))

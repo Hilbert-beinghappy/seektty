@@ -1,4 +1,4 @@
-/** Human management of Host-owned schedules, tested contract dsh-schedule 0.2.0-rc.2. */
+/** Human management of Host-owned schedules, tested contract dsh-schedule 0.3.0-rc.5. */
 import { z } from 'zod'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { OverlayPrompts } from './overlays.ts'
@@ -12,9 +12,25 @@ export const scheduleRecordSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('daily'), time: z.string(), timeZone: z.string() }),
   z.object({ ...base, kind: z.literal('weekly'), time: z.string(), timeZone: z.string(), weekdays: z.array(z.number()) }),
   z.object({ ...base, kind: z.literal('cron'), expression: z.string(), timeZone: z.string() }),
+  z.object({ ...base, kind: z.literal('rrule'), rrule: z.string() }),
 ])
-const receipt = z.object({ scheduledAt: z.string(), deliveredAt: z.string(), messageId: id })
-const catalogEntry = scheduleRecordSchema.and(z.object({ sessionId: id, status: z.enum(['active', 'inactive']), lastDelivery: receipt.optional() }))
+const receipt = z.object({ scheduledAt: z.string(), deliveredAt: z.string(), messageId: id, targetSessionId: id })
+const create = z.object({ cwd: z.string().optional(), agentPreset: z.string().optional() })
+const target = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('session'), sessionId: id }),
+  z.object({ kind: z.literal('new_once'), sessionId: id, create }),
+  z.object({ kind: z.literal('new'), create }),
+])
+const catalogEntry = scheduleRecordSchema.and(z.object({
+  target, involvedSessionIds: z.array(id), status: z.enum(['active', 'paused', 'ended']),
+  createdAt: id.optional(), updatedAt: id.optional(), executionActive: z.literal(true).optional(),
+  deliveryFloorEndsAt: id.optional(), lastDelivery: receipt.optional(),
+}))
+const listPage = z.object({ items: z.array(catalogEntry), shown: z.number().int().nonnegative(), total: z.number().int().nonnegative(),
+  limit: z.number().int().min(1).max(500), offset: z.number().int().nonnegative() })
+function destination(entry: ScheduleCatalogEntry): string {
+  return entry.target.kind === 'new' ? 'new Session per occurrence' : entry.target.sessionId
+}
 export type ScheduleRecord = z.infer<typeof scheduleRecordSchema>
 export type ScheduleCatalogEntry = z.infer<typeof catalogEntry>
 const localAt = z.object({ date: z.string(), time: z.string(), time_zone: z.string() }).strict()
@@ -35,10 +51,12 @@ export type ScheduleHistoryPage = z.infer<typeof historyPage>
 /** Existing published Remote parameter shapes. String brands are validated by the Host descriptor. */
 export interface ScheduleRemote {
   catalog(): Promise<RemoteResult<unknown>>
-  list(request: { sessionId: string }): Promise<RemoteResult<unknown>>
-  history(request: { sessionId: string; id: string; limit: number; before?: string }): Promise<RemoteResult<unknown>>
-  update(request: { sessionId: string; id: string; expected: ScheduleRecord } & ScheduleEdit, signal?: AbortSignal): Promise<RemoteResult<unknown>>
-  delete(request: { sessionId: string; id: string }, signal?: AbortSignal): Promise<RemoteResult<unknown>>
+  list(request: { active: true; limit: number; offset: number }): Promise<RemoteResult<unknown>>
+  history(request: { id: string; limit: number; before?: string }): Promise<RemoteResult<unknown>>
+  edit(request: { id: string; expectedUpdatedAt: string | null } & (
+    { action: 'update'; patch: { title?: string; prompt?: string; timing?: ScheduleEdit['change'] } }
+    | { action: 'delete' }
+  ), signal?: AbortSignal): Promise<RemoteResult<unknown>>
 }
 function value(result: RemoteResult<unknown>): unknown {
   if (result.ok !== true) throw new Error(`${result.error.code}: ${result.error.message}`)
@@ -56,7 +74,10 @@ export class ScheduleController {
   private entries: readonly ScheduleCatalogEntry[] = []
   constructor(private readonly source: OptionalViewSource, private readonly remote: ScheduleRemote, private readonly methods: () => ReadonlySet<string> | undefined, timeoutMs?: number) { this.lifetime = new OptionalViewLifetime(source, timeoutMs) }
   key(): string { return this.lifetime.key() }
-  reason(method: string): string | undefined { return endpointReason(this.source, this.methods(), `schedule/${method}`) }
+  reason(method: string): string | undefined {
+    const endpoint = method === 'update' || method === 'delete' ? 'edit' : method
+    return endpointReason(this.source, this.methods(), `schedule/${endpoint}`)
+  }
   private require(method: string): void { const reason = this.reason(method); if (reason !== undefined) throw new Error(reason) }
   private current(entry: ScheduleCatalogEntry): void {
     if (this.snapshotKey !== this.key() || !this.entries.some(row => JSON.stringify(row) === JSON.stringify(entry))) throw new Error('Schedule selection is stale; refresh required')
@@ -70,33 +91,55 @@ export class ScheduleController {
   }
   async list(signal: AbortSignal): Promise<readonly ScheduleRecord[]> {
     this.require('list'); const sessionId = this.lifetime.scope().sessionId
-    return z.array(scheduleRecordSchema).parse(value(await this.lifetime.run(signal, () => this.remote.list({ sessionId }))))
+    // rc.5 lists all Host tasks. Keep the current-Session shortcut scoped to
+    // actual destinations, never an involved Session or the last delivery.
+    return this.lifetime.run(signal, async current => {
+      const rows: ScheduleRecord[] = []
+      const seen = new Set<string>()
+      let total: number | undefined
+      do {
+        current.throwIfAborted()
+        this.require('list')
+        const page = listPage.parse(value(await this.remote.list({ active: true, limit: 100, offset: seen.size })))
+        total ??= page.total
+        if (page.offset !== seen.size || page.total !== total || page.shown !== page.items.length
+          || page.shown > page.limit || page.offset + page.shown > total || (!page.shown && seen.size < total)) {
+          throw new Error('Host Schedule list changed or returned an invalid page; refresh required')
+        }
+        for (const item of page.items) {
+          if (seen.has(item.id) || item.status !== 'active') throw new Error('Unexpected Schedule list item; refresh required')
+          seen.add(item.id)
+          if (item.target.kind !== 'new' && item.target.sessionId === sessionId) rows.push(scheduleRecordSchema.parse(item))
+        }
+      } while (seen.size < total)
+      return rows
+    })
   }
   async history(entry: ScheduleCatalogEntry, signal: AbortSignal, before?: string, limit = 20): Promise<ScheduleHistoryPage> {
     this.require('history'); this.current(entry)
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('History limit must be 1–100')
-    const data = value(await this.lifetime.run(signal, () => this.remote.history({ sessionId: entry.sessionId, id: entry.id, limit, ...(before === undefined ? {} : { before }) })))
+    const data = value(await this.lifetime.run(signal, () => this.remote.history({ id: entry.id, limit, ...(before === undefined ? {} : { before }) })))
     failure(data); const page = historyPage.parse(data)
     if (page.id !== entry.id || page.nextBefore !== undefined && (page.nextBefore === before || page.records.at(-1)?.messageId !== page.nextBefore)) throw new Error('Host history identity/cursor is invalid; refresh required')
     return page
   }
   async update(entry: ScheduleCatalogEntry, edit: ScheduleEdit, signal: AbortSignal): Promise<ScheduleRecord> {
     this.require('update'); this.current(entry)
-    if (entry.status !== 'active') throw new Error('Schedule has ended; native update is unavailable')
-    const fields = scheduleEditSchema.parse(edit)
-    const expected = scheduleRecordSchema.parse(entry)
+    if (entry.status === 'ended') throw new Error('Schedule has ended; native update is unavailable')
+    const { title, prompt, change } = scheduleEditSchema.parse(edit)
+    const patch = { ...(title === undefined ? {} : { title }), ...(prompt === undefined ? {} : { prompt }),
+      ...(change === undefined ? {} : { timing: change }) }
     this.snapshotKey = undefined // Any dispatched write, including an unknown outcome, requires a fresh catalog.
-    const data = value(await this.lifetime.run(signal, current => { this.require('update'); return this.remote.update({ sessionId: entry.sessionId, id: entry.id, expected, ...fields }, current) }, true))
+    const data = value(await this.lifetime.run(signal, current => { this.require('update'); return this.remote.edit({ id: entry.id, action: 'update', patch, expectedUpdatedAt: entry.updatedAt ?? null }, current) }, true))
     failure(data)
-    const result = z.object({ id, updated: z.boolean(), record: scheduleRecordSchema }).parse(data)
-    if (result.id !== entry.id || result.record.id !== entry.id) throw new Error('Unconfirmed Schedule update identity; refresh required')
-    // updated=false with record is an authoritative no-op, not a conflict or assumed mutation.
-    return result.record
+    const result = catalogEntry.parse(data)
+    if (result.id !== entry.id || JSON.stringify(result.target) !== JSON.stringify(entry.target)) throw new Error('Unconfirmed Schedule update identity; refresh required')
+    return scheduleRecordSchema.parse(result)
   }
   async delete(entry: ScheduleCatalogEntry, signal: AbortSignal): Promise<void> {
     this.require('delete'); this.current(entry)
     this.snapshotKey = undefined
-    const data = value(await this.lifetime.run(signal, current => { this.require('delete'); return this.remote.delete({ sessionId: entry.sessionId, id: entry.id }, current) }, true))
+    const data = value(await this.lifetime.run(signal, current => { this.require('delete'); return this.remote.edit({ id: entry.id, action: 'delete', expectedUpdatedAt: entry.updatedAt ?? null }, current) }, true))
     failure(data)
     const result = z.object({ id, deleted: z.literal(true) }).parse(data)
     if (result.id !== entry.id) throw new Error('Unconfirmed Schedule delete identity; refresh required')
@@ -135,8 +178,8 @@ async function scheduleCommandFlow(controller: ScheduleController, overlays: Ove
   while (controller.key() === scope) {
     entries ??= await domainProgress(overlays, 'Host schedules', signal => controller.catalog(signal))
     if (entries === undefined) return
-    const choice = await overlays.select({ title: 'Host schedules', detail: 'Original Session bindings and Host time zones. No published pause/resume operation.', choices: [
-      ...entries.map((entry, index) => ({ id: String(index), label: entry.title, description: `${entry.status} · ${entry.kind} · ${entry.scheduledAt} · ${entry.sessionId}` })),
+    const choice = await overlays.select({ title: 'Host schedules', detail: 'Host destinations and time zones. Editing preserves the destination and activation state.', choices: [
+      ...entries.map((entry, index) => ({ id: String(index), label: entry.title, description: `${entry.status} · ${entry.kind} · ${entry.scheduledAt} · ${destination(entry)}` })),
       { id: 'list', label: 'Active schedules for current Session', ...(controller.reason('list') === undefined ? {} : { disabledReason: controller.reason('list')! }) },
       { id: 'refresh', label: 'Refresh catalog' },
     ] })
@@ -144,7 +187,7 @@ async function scheduleCommandFlow(controller: ScheduleController, overlays: Ove
     if (choice.id === 'refresh') { entries = undefined; continue }
     if (choice.id === 'list') { const rows = await domainProgress(overlays, choice.label, signal => controller.list(signal)); if (rows !== undefined) await overlays.detail({ title: choice.label, content: JSON.stringify(rows, null, 2) }); continue }
     const entry = entries[Number(choice.id)]; if (entry === undefined) continue
-    const action = await overlays.select({ title: entry.title, detail: JSON.stringify(entry, null, 2), choices: ['history', 'update', 'delete'].map(method => ({ id: method, label: method === 'update' ? 'Edit title / instruction / timing' : method, ...(controller.reason(method) !== undefined ? { disabledReason: controller.reason(method)! } : method === 'update' && entry.status !== 'active' ? { disabledReason: 'Schedule has ended' } : {}) })) })
+    const action = await overlays.select({ title: entry.title, detail: JSON.stringify(entry, null, 2), choices: ['history', 'update', 'delete'].map(method => ({ id: method, label: method === 'update' ? 'Edit title / instruction / timing' : method, ...(controller.reason(method) !== undefined ? { disabledReason: controller.reason(method)! } : method === 'update' && entry.status === 'ended' ? { disabledReason: 'Schedule has ended' } : {}) })) })
     if (action === undefined || controller.key() !== scope) continue
     if (action.id === 'history') {
       let before: string | undefined; const seen = new Set<string>()
@@ -163,10 +206,10 @@ async function scheduleCommandFlow(controller: ScheduleController, overlays: Ove
       try { edit = await scheduleEditInput(entry, overlays) } catch (error) { await overlays.detail({ title: 'Invalid edit', content: String(error) }); continue }
       if (edit === undefined || controller.key() !== scope) continue
       const reviewedEdit = edit
-      if (!await overlays.confirm('Update Host schedule', `${JSON.stringify(edit, null, 2)}\nOriginal Session: ${entry.sessionId}\nCompare against observed record; conflicts require refresh.`) || controller.key() !== scope) continue
+      if (!await overlays.confirm('Update Host schedule', `${JSON.stringify(edit, null, 2)}\nDestination: ${destination(entry)}\nCompare against the observed revision. Refresh after conflicts.`) || controller.key() !== scope) continue
       await domainProgress(overlays, 'Update Host schedule', signal => controller.update(entry, reviewedEdit, signal)); entries = undefined
     } else if (action.id === 'delete') {
-      if (!await overlays.confirm('Delete Host schedule', `Delete ${entry.title} from ${entry.sessionId}. Saved delivery history is removed; queued messages remain.`) || controller.key() !== scope) continue
+      if (!await overlays.confirm('Delete Host schedule', `Delete ${entry.title} for ${destination(entry)}? The Host checks the revision before removing this schedule.`) || controller.key() !== scope) continue
       await domainProgress(overlays, 'Delete Host schedule', signal => controller.delete(entry, signal)); entries = undefined
     }
   }

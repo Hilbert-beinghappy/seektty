@@ -8,7 +8,7 @@ import { SearchSelectOverlay } from '../src/client/overlays.ts'
 import xterm from '@xterm/headless'
 
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
-describe.skipIf(!stock)('published rc.2 Auto plugin → scoped approval → terminal presentation', () => {
+describe.skipIf(!stock)('published rc.5 Auto plugin → scoped approval → terminal presentation', () => {
   let host, interactions, frames
   beforeEach(async () => {
     interactions = new NativeInteractions(); frames = []
@@ -48,6 +48,7 @@ describe.skipIf(!stock)('published rc.2 Auto plugin → scoped approval → term
   })
 
   it('shows actual localized ask copy but audits only the original reason in the requesting Session', async () => {
+    const foreignBefore = host.foreign.events
     expect(host.registered).toBe(true)
     const gate = await host.review()
     expect(gate.kind).toBe('ask')
@@ -65,7 +66,7 @@ describe.skipIf(!stock)('published rc.2 Auto plugin → scoped approval → term
     await expect(outcome).resolves.toBe('rejected')
     expect(host.primary.events.at(-2).data).toMatchObject({ reason: gate.reason })
     expect(host.primary.events.at(-2).data).not.toHaveProperty('displayReason')
-    expect(host.foreign.events).toHaveLength(4)
+    expect(host.foreign.events).toEqual(foreignBefore)
     expect(host.reviews).toHaveLength(1)
   })
   it('uses the actual final denial error identity under never; reviewer failures remain ordinary failures', async () => {
@@ -88,6 +89,7 @@ describe.skipIf(!stock)('published rc.2 Auto plugin → scoped approval → term
       value: { sessionId: host.primary.id, approvalId: request.payload.approvalId, outcome: 'allowed-once' } } }).accepted).toBe(false)
   })
   it('cancels a native request and rejects a late grant; foreign Session stays independent', async () => {
+    const foreignBefore = host.foreign.events
     const abort = new AbortController()
     const outcome = host.approval.request({ agent: host.primary, toolName: 'fixture_action', signal: abort.signal,
       displayReason: { en: 'literal copy' } })
@@ -97,10 +99,10 @@ describe.skipIf(!stock)('published rc.2 Auto plugin → scoped approval → term
     expect(interactions.respond({ type: 'client-response', rpcId: request.rpcId, result: { ok: true,
       value: { sessionId: host.primary.id, approvalId: request.payload.approvalId, outcome: 'allowed-once' } } }).accepted).toBe(false)
     expect(host.primary.events.at(-1).data.outcome).toBe('cancelled')
-    expect(host.foreign.events).toHaveLength(4)
+    expect(host.foreign.events).toEqual(foreignBefore)
   })
   it('does not review sessions whose Host preset is not Auto', async () => {
-    host.primary.session.preset = 'workspace-write'
+    host.preset(host.primary, 'workspace-write')
     await expect(host.review()).resolves.toEqual({ kind: 'allow' })
     expect(host.reviews).toEqual([])
     expect(frames).toEqual([])

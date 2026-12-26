@@ -24,11 +24,11 @@ function fixture() {
   }
   const ctx = {
     get: name => services[name],
-    sessionQuery: { observeSession: vi.fn(async () => ({
+    sessionQuery: { readSession: vi.fn(async () => ({ session: meta, inheritedEventCount: 0, events })),
+      observeSession: vi.fn(async () => ({
       header: meta, events, projections: { values: { agentPreset: 'selected-after-creation' } },
       [Symbol.dispose]: dispose,
     })) },
-    sessionController: { inspect: vi.fn(async () => ({ meta, events })) },
     tools: { get: vi.fn((_name, selectedScope) => selectedScope === scope ? {
       presentCall: args => ({ card: 'generic', kind: 'edit', locations: [{ path: args.path }] }),
       presentResult: () => ({ card: 'generic', text: 'written' }),
@@ -41,6 +41,7 @@ it('restores produced files and tool cards for a cold session through its record
   const f = fixture()
   const signal = new AbortController().signal
   const snapshot = await readSessionConversation(sessionExportSource(f.ctx), 'cold', signal)
+  expect(f.ctx.sessionQuery.readSession).toHaveBeenCalledWith('cold')
   expect(snapshot.producedFiles).toEqual([{ turn: 1, paths: ['output.txt'] }])
   expect(f.services.agentPresets.acquireScope).toHaveBeenCalledWith('selected-after-creation')
   expect(f.ctx.sessionQuery.observeSession).toHaveBeenCalledWith('cold', { signal, projectionMode: 'all' })
@@ -92,6 +93,7 @@ it('releases a cold scope when its presenter throws and never resumes an Agent',
   const f = fixture()
   f.ctx.tools.get.mockImplementation(() => { throw new Error('presenter unavailable') })
   const snapshot = await readSessionConversation(sessionExportSource(f.ctx), 'cold', new AbortController().signal)
+  expect(f.ctx.sessionQuery.readSession).toHaveBeenCalledWith('cold')
   expect(snapshot.producedFiles).toEqual([])
   expect(snapshot.nodes).toContainEqual({ kind: 'tool-result', content: f.result.data.message.content, isError: false })
   expect(f.release).toHaveBeenCalledOnce()

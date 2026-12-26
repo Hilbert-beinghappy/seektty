@@ -5,8 +5,7 @@ import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gunzip as gunzipCallback } from 'node:zlib'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
-import { load } from 'js-yaml'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import type {
   TuiMarketplaceCandidate,
   TuiMarketplaceSource,
@@ -154,7 +153,7 @@ function safePatchPath(patch: string): string | undefined {
 
 function validPatchText(text: string): boolean {
   try {
-    return Array.isArray(load(text, { schema: entryListSchema }))
+    return Array.isArray(parseEntryYaml(text))
   } catch {
     return false
   }

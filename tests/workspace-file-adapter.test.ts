@@ -111,7 +111,8 @@ it('real official Gateway foreign-service counterexample stays rejected before h
   const gateway = new TypertGatewayService(ctx, {})
   const adapter = createWorkspaceFileAdapter({ gateway, local: () => registry.local, service: key => key === 'unrelatedFileService' ? alien : undefined, authorize: () => ({ available: true }), workspaceRoot: () => '/synthetic/work' })
   try {
-    const control = await gateway.invoke({ namespace: 'workspaceFiles', method: 'read', args: { workspaceFileScopeId: owner, path: '/synthetic/work/file', range: {} }, signal: signal() })
+    const { nativePeer } = await import('./helpers/native-peer.ts')
+    const control = await gateway.invoke({ peer: nativePeer(ctx), namespace: 'workspaceFiles', method: 'read', args: { workspaceFileScopeId: owner, path: '/synthetic/work/file', range: {} }, signal: signal() })
     expect(control).toMatchObject({ text: 'foreign' }); expect(calls).toBe(1); calls = 0
     const dispatch = vi.spyOn(gateway, 'invoke')
     await expect(adapter.files.read(owner, 'file', {}, signal())).rejects.toThrow('descriptor')

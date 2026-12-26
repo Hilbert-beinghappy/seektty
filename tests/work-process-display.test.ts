@@ -13,13 +13,13 @@ const expandedTurn = { turn: 3, answerStep: 4 }
 const leaf = { toolCards: DEFAULT_TUI_BEHAVIOR.toolCards, showReasoning: DEFAULT_TUI_BEHAVIOR.showReasoning,
   toolOutputLineLimit: DEFAULT_TUI_BEHAVIOR.toolOutputLineLimit, diffContextLines: DEFAULT_TUI_BEHAVIOR.diffContextLines }
 
-describe('published rc.2 work-process presentation', () => {
+describe('published rc.5 work-process presentation', () => {
   it('uses the official table including Verbose live-detail=false', () => {
     expect(WORK_PROCESS_MODES.map(mode => workProcessPolicy(mode))).toEqual([
-      { mode: 'compact', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: false, settledReasoningPreview: false },
-      { mode: 'standard', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: true, settledReasoningPreview: true },
-      { mode: 'detailed', foldCompletedTurns: true, stepGrouping: 'history', liveProcessDetail: true, settledReasoningPreview: true },
-      { mode: 'verbose', foldCompletedTurns: false, stepGrouping: 'none', liveProcessDetail: false, settledReasoningPreview: true },
+      { mode: 'compact', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: false, settledReasoningPreview: false, programCallsOpen: false },
+      { mode: 'standard', foldCompletedTurns: true, stepGrouping: 'collapsed', liveProcessDetail: true, settledReasoningPreview: true, programCallsOpen: false },
+      { mode: 'detailed', foldCompletedTurns: true, stepGrouping: 'history', liveProcessDetail: true, settledReasoningPreview: true, programCallsOpen: false },
+      { mode: 'verbose', foldCompletedTurns: false, stepGrouping: 'none', liveProcessDetail: false, settledReasoningPreview: true, programCallsOpen: true },
     ])
   })
 
@@ -72,7 +72,7 @@ describe('published rc.2 work-process presentation', () => {
     expect(JSON.stringify(projectedProcessGroups)).toBe(before)
   })
 
-  it.each(['aborted', 'error'])('keeps %s Turns visibly open', endReason => {
+  it.each(['aborted', 'interrupted', 'error'])('keeps %s Turns visibly open', endReason => {
     const turn = { ...completedProcessTurn, endReason }
     expect(workProcessTurnPresentation(workProcessPolicy('compact'), turn)).toEqual({ foldable: false, open: true })
     expect(processNodes.map(node => workProcessNodeHidden(workProcessPolicy('compact'), turn, node))).toEqual(processNodes.map(() => false))
@@ -105,10 +105,10 @@ describe('published rc.2 work-process presentation', () => {
     expect(workProcessGroupPresentation(workProcessPolicy('compact'), completedProcessTurn, undefined)).toMatchObject({ grouped: false, outerHidden: false, bodyVisible: true })
   })
 
-  it('folds only known process parts and retains final answer, input and status', () => {
+  it('folds only known process parts and retains all replies, input and status', () => {
     const policy = workProcessPolicy('detailed')
     expect(processNodes.filter(node => workProcessNodeHidden(policy, completedProcessTurn, node)).map(node => node.key)).toEqual([
-      'reasoning-1', 'tool-1', 'reply-1', 'tool-2', 'final-reasoning',
+      'reasoning-1', 'tool-1', 'tool-2', 'final-reasoning',
     ])
     for (const kind of ['system-prompt', 'user', 'steering', 'turn-trigger', 'turn-process', 'turn-error', 'turn-max-tokens', 'turn-tail']) {
       expect(workProcessNodeHidden(policy, completedProcessTurn, { kind, anchorSeq: 12, knownProcessMember: true })).toBe(false)

@@ -1,4 +1,4 @@
-/** Host-side composition checks for exactly dsh 0.2.0-rc.2; never probe by executing a mutation. */
+/** Host-side composition checks for exactly dsh 0.3.0-rc.5; never probe by executing a mutation. */
 import type { TypertLocalRegistry } from '@deepseek-ai/dsh-typert-protocol'
 import type { ArtifactReviewReader } from '../client/artifact-view.ts'
 

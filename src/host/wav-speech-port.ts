@@ -1,8 +1,9 @@
-/** Optional published speech descriptor admission: tested dsh 0.2.0-rc.2 only.
+/** Optional published speech descriptor admission: tested dsh 0.3.0-rc.5 only.
  * Uses the installed descriptor codecs and existing Gateway authentication.
  * No optional plugin dependency, credential, route or download protocol is added.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { terminalPeer } from './terminal-peer.ts'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -12,29 +13,33 @@ import type { OptionalViewScope } from '../client/optional-view-lifetime.ts'
 
 const pkg = '@deepseek-ai/dsh-experimental-api-speech-to-text'
 const core = '@deepseek-ai/dsh-experimental-speech-to-text/types#'
-const parameter = (name: string, typeSymbol: string, optional = false) => ({ name, wire: name, source: 'json',
-  ...(optional ? { acceptsUndefined: true } : {}), codec: { mode: 'strict', typeSymbol, create: 'factory' } })
-const shape = (method: SpeechMethod) => ({ id: `${pkg}#speech/${method}`, service: 'speechController', namespace: 'speech', method,
-  invocation: { kind: 'direct' },
-  parameters: method === 'cancelPreparation' ? [parameter('providerId', `${core}SpeechProviderId`)]
-    : method === 'configure' ? [parameter('patch', `${core}SpeechSelectionPatch`)]
-      : method === 'prepare' ? [parameter('providerId', `${core}SpeechProviderId`), parameter('options', `${core}SpeechPreparationOptions`, true)]
-        : method === 'transcribe' ? [parameter('request', `${pkg}/types#TranscriptionRequest`)] : [],
-  ...(method === 'follow' ? { mode: 'stream' } : {}),
-  ...(method === 'follow' || method === 'transcribe' ? { cancellation: { parameter: 'signal' } } : {}),
-  result: { mode: 'strict', typeSymbol: method === 'catalog' || method === 'follow' ? `${pkg}/types#SpeechCatalog`
-    : method === 'transcribe' ? `${core}Transcript` : `${pkg}#speech/${method}:result`, create: 'factory' },
-})
-function fingerprint(value: unknown): string {
-  const canonical = (item: unknown): unknown => {
-    if (typeof item === 'function') return 'factory'
-    if (Array.isArray(item)) return item.map(canonical)
-    if (item !== null && typeof item === 'object') return Object.fromEntries(Object.entries(item)
-      .filter(([key, field]) => key !== 'sourceLocation' && field !== undefined)
-      .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0).map(([key, field]) => [key, canonical(field)]))
-    return item
-  }
-  return JSON.stringify(canonical(value))
+const parameters: Record<SpeechMethod, readonly [name: string, typeSymbol: string, optional?: true][]> = {
+  catalog: [], follow: [],
+  cancelPreparation: [['providerId', `${core}SpeechProviderId`]],
+  configure: [['patch', `${core}SpeechSelectionPatch`]],
+  prepare: [['providerId', `${core}SpeechProviderId`], ['options', `${core}SpeechPreparationOptions`, true]],
+  transcribe: [['request', `${pkg}/types#TranscriptionRequest`]],
+}
+function strictCodec(codec: InvocationDescriptor['result'], typeSymbol: string): boolean {
+  return codec.mode === 'strict' && codec.typeSymbol === typeSymbol && typeof codec.create === 'function'
+    && codec.decode === undefined && codec.encode === undefined
+}
+// dsh 0.3.0-rc.5 exposes codec fields through getters. Inspect the public
+// invocation contract directly, without serializing runtime caches or docs.
+function matchesSpeechDescriptor(d: InvocationDescriptor, method: SpeechMethod): boolean {
+  const expected = parameters[method]
+  const result = method === 'catalog' || method === 'follow' ? `${pkg}/types#SpeechCatalog`
+    : method === 'transcribe' ? `${core}Transcript` : `${pkg}#speech/${method}:result`
+  return d.id === `${pkg}#speech/${method}` && d.service === 'speechController'
+    && d.namespace === 'speech' && d.method === method && d.implementation === undefined
+    && d.invocation.kind === 'direct' && d.scope === undefined && d.uplink === undefined
+    && d.mode === (method === 'follow' ? 'stream' : undefined)
+    && (method === 'follow' || method === 'transcribe' ? d.cancellation?.parameter === 'signal' : d.cancellation === undefined)
+    && d.parameters.length === expected.length && expected.every(([name, symbol, optional], index) => {
+      const p = d.parameters[index]!
+      return p.name === name && p.wire === name && p.source === 'json' && p.lookup === undefined
+        && p.acceptsUndefined === optional && strictCodec(p.codec, symbol)
+    }) && strictCodec(d.result, result)
 }
 function parse(codec: InvocationDescriptor['result'], value: unknown): unknown {
   if (codec.mode !== 'strict') throw new Error('Published speech strict codec unavailable')
@@ -49,7 +54,7 @@ export function createWavSpeechPort(ctx: Context, target: OptionalViewScope, cur
     if (!bound.ready || !scope.ready || !bound.sessionId || scope.sessionId !== bound.sessionId || scope.generation !== bound.generation) return 'Speech Session/connection changed; refresh'
     try {
       const descriptor = ctx.get('typert')?.local.get(`speech/${method}`)
-      if (!descriptor || fingerprint(descriptor) !== fingerprint(shape(method))) return 'Published speech descriptor absent or incompatible (tested dsh 0.2.0-rc.2)'
+      if (!descriptor || !matchesSpeechDescriptor(descriptor, method)) return 'Published speech descriptor absent or incompatible (tested dsh 0.3.0-rc.5)'
       const receiver: unknown = ctx.get('speechController' as never)
       if (!receiver || typeof Reflect.get(Object(receiver), method) !== 'function'
         || typeof ctx.get('typertGateway')?.[method === 'follow' ? 'stream' : 'invoke'] !== 'function') return 'Native speech service/Gateway is not mounted'
@@ -66,9 +71,11 @@ export function createWavSpeechPort(ctx: Context, target: OptionalViewScope, cur
     try { return await new RemoteOperationScope().run(async inner => {
       const d = descriptor(method)
       const wire = Object.fromEntries(d.parameters.map(p => [p.wire, parse(p.codec, args[p.wire])]))
+      inner.throwIfAborted()
+      const peer = terminalPeer(ctx)
       inner.throwIfAborted(); sent = true
       let value: unknown
-      try { value = await ctx.get('typertGateway')!.invoke({ namespace: 'speech', method, args: wire, signal: inner }) }
+      try { value = await ctx.get('typertGateway')!.invoke({ peer, namespace: 'speech', method, args: wire, signal: inner }) }
       catch (error) { refused = remoteErrorOf(error) !== undefined; throw error }
       inner.throwIfAborted(); descriptor(method)
       return parse(d.result, value) as T
@@ -91,7 +98,7 @@ export function createWavSpeechPort(ctx: Context, target: OptionalViewScope, cur
       if (signal.aborted) abort()
       let iterator: AsyncIterator<unknown> | undefined
       try {
-        const stream = await new RemoteOperationScope().run(() => ctx.get('typertGateway')!.stream({ namespace: 'speech', method: 'follow', args: {}, signal: observation.signal }), timeoutMs, signal)
+        const stream = await new RemoteOperationScope().run(() => ctx.get('typertGateway')!.stream({ peer: terminalPeer(ctx), namespace: 'speech', method: 'follow', args: {}, signal: observation.signal }), timeoutMs, signal)
         iterator = stream[Symbol.asyncIterator]()
         while (true) {
           // Bounds a dead stream and suppresses every late/generation-obsolete observation.

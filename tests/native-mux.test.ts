@@ -1,12 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
-import { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { nativeSessions } from './helpers/native-session.ts'
 import { expect, it } from 'vitest'
 import { NativeTerminalApi } from '../src/host/api-compat.ts'
 
 it.each([true, false])('retains a queue when control precedes subscribed: %s', async controlFirst => {
   const ctx = new Context()
-  const store = new SessionStore(ctx)
-  const session = store.create(SessionId('fixture'))
+  const session = await nativeSessions(ctx).create(SessionId('fixture'))
   const gate = Promise.withResolvers<void>()
   const items = [{ id: 'queued', placement: 'queued', message: { id: 'queued', content: [{ type: 'text', text: 'pending' }] } }]
   const waitForAbort = (signal: AbortSignal) => new Promise<void>(resolve => {
@@ -52,8 +52,7 @@ it('keeps newer sequenced inbox control when an older follow baseline arrives', 
   const { sessionV4Fixture } = await import('./helpers/session-v4-fixture.ts')
   const f = sessionV4Fixture()
   const ctx = new Context()
-  const store = new SessionStore(ctx)
-  store.create(f.id)
+  await nativeSessions(ctx).create(f.id)
   const gate = Promise.withResolvers<void>()
   const next = { id: 'new', content: [{ type: 'text', text: 'newer queue' }] }
   const old = { id: 'old', content: [{ type: 'text', text: 'older queue' }] }

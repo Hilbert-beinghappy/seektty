@@ -135,14 +135,14 @@ function assertOfficialModuleIdentity() {
   // Probe from that same directory, not the lexical node_modules symlink path.
   const probe = join(realpathSync(join(profileModules, 'seektty')), 'identity-probe.mjs')
   const overlay = join(home, 'identity-probe.patch.yml')
-  const names = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-api-session-controller']
+  const names = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-api-session-controller']
   const officialRequire = createRequire(stock.entry)
   const expected = Object.fromEntries(names.map(name => [name, moduleFileIdentity(officialRequire.resolve(name))]))
   writeFileSync(probe, `
 import { realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Service } from '@deepseek-ai/cordis';
-import { SessionStore } from '@deepseek-ai/dsh-session';
+import { SessionStore } from '@deepseek-ai/dsh-session-store';
 import { ToolRuntime } from '@deepseek-ai/dsh-tools';
 import { SessionController } from '@deepseek-ai/dsh-api-session-controller';
 export const inject = ['sessions', 'tools', 'sessionController'];

@@ -1,13 +1,22 @@
 /** Verify the installed official CLI and every resolved internal dsh package. */
 import crossSpawn from 'cross-spawn'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { load } from 'js-yaml'
 
 const repository = resolve(import.meta.dirname, '..')
 const nativeName = name => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')
+
+// npm omits these optional packages according to their published "os" fields.
+// dsh-cua-windows also ships on Linux. Re-audit both rules when changing dsh.
+function excludedByPlatform(name, version) {
+  if (version !== '0.3.0-rc.5') return false
+  if (name === '@deepseek-ai/dsh-cua-macos') return process.platform !== 'darwin'
+  if (name === '@deepseek-ai/dsh-cua-windows') return !['linux', 'win32'].includes(process.platform)
+  return false
+}
 
 export function stockDshTarget(root = repository) {
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -38,6 +47,16 @@ function packageForEntry(entry, name) {
   }
 }
 
+// pnpm's executable shims add the invoking workspace's store to NODE_PATH.
+// Only count dependencies installed along the declaring package's own lookup
+// chain. A dangling symlink is present and must fail normal resolution.
+function locallyInstalled(from, name) {
+  for (let dir = dirname(from); ; dir = dirname(dir)) {
+    if (basename(dir) !== 'node_modules' && lstatSync(join(dir, 'node_modules', name), { throwIfNoEntry: false })) return true
+    if (dirname(dir) === dir) return false
+  }
+}
+
 function resolvePackage(from, name) {
   const require = createRequire(from)
   let path
@@ -62,7 +81,7 @@ export function verifyStockDsh(dsh, target = stockDshTarget()) {
   let result
   try {
     result = crossSpawn.sync(resolve(dsh), ['--version'], {
-      env: { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', SEEKTTY_UPDATE: 'off',
+      env: { ...process.env, NODE_PATH: undefined, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', SEEKTTY_UPDATE: 'off',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' ') },
       encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 30000,
     })
@@ -83,6 +102,7 @@ export function verifyStockDsh(dsh, target = stockDshTarget()) {
   // graph a transitive dependency is not necessarily visible from the CLI root.
   const pending = [cli]
   const seen = new Map()
+  const omitted = new Set()
   while (pending.length > 0) {
     const item = pending.pop()
     if (seen.has(item.path)) continue
@@ -95,14 +115,18 @@ export function verifyStockDsh(dsh, target = stockDshTarget()) {
       if (!nativeName(dependency)) continue
       const optional = Object.hasOwn(optionalDependencies, dependency)
         || (!Object.hasOwn(dependencies, dependency) && peerDependenciesMeta[dependency]?.optional === true)
-      try { pending.push(resolvePackage(item.path, dependency)) } catch (error) {
-        if (optional && error.code === 'MODULE_NOT_FOUND') continue
-        throw error
+      if (!locallyInstalled(item.path, dependency)) {
+        if (!optional) throw new Error(`Cannot find module ${dependency} from ${item.path}`)
+        if (Object.hasOwn(optionalDependencies, dependency) && excludedByPlatform(dependency, target.version)) {
+          omitted.add(dependency)
+        }
+        continue
       }
+      pending.push(resolvePackage(item.path, dependency))
     }
   }
   const names = new Set(seen.values())
-  const missing = Object.keys(target.overrides).filter(name => !names.has(name))
+  const missing = Object.keys(target.overrides).filter(name => !names.has(name) && !omitted.has(name))
   if (missing.length > 0) throw new Error(`The installed dsh closure is incomplete: ${missing.join(', ')}`)
   const entry = resolve(cli.directory, typeof cli.manifest.bin === 'string' ? cli.manifest.bin : cli.manifest.bin.dsh)
   return { version: target.version, entry, packageDirectory: cli.directory, packageCount: seen.size }

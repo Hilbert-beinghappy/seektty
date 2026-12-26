@@ -1,4 +1,5 @@
-/** User-driven WAV transcription through the optional published rc.2 speech service. */
+/** User-driven WAV transcription through the optional published dsh 0.3.0-rc.5 speech service. */
+import { ui } from './locale.ts'
 import type { OptionalViewSource } from './optional-view-lifetime.ts'
 import { OptionalViewLifetime } from './optional-view-lifetime.ts'
 import { ManagementInterrupted } from './management-lifetime.ts'
@@ -25,6 +26,19 @@ export interface TranscriptProposal extends SpeechTranscript {
 export interface PreparationOffer { readonly scopeKey: string; readonly provider: SpeechProvider }
 const plain = (text: string) => escapeTerminalText(text).replace(/\u001b\[[0-9;:]*m/gu, '')
 const ready = (provider: SpeechProvider) => provider.preparation.phase === 'ready' || provider.preparation.phase === 'standby'
+
+export function speechUnavailableReason(provider: SpeechProvider): string | undefined {
+  if (provider.preparation.phase !== 'unavailable') return undefined
+  return provider.preparation.reason === 'sign-in-required'
+    ? ui('请先在 Harness 中登录，再使用此语音服务。', 'Sign in to Harness before using this speech provider.')
+    : ui('此语音服务暂不可用。', 'This speech provider is unavailable.')
+}
+
+function requireAvailable(provider: SpeechProvider): void {
+  const reason = speechUnavailableReason(provider)
+  if (reason) throw new Error(reason)
+}
+
 function frozenSnapshot<T>(value: T): T {
   if (value !== null && typeof value === 'object') {
     for (const child of Object.values(value)) frozenSnapshot(child)
@@ -89,6 +103,7 @@ export class WavSpeechController {
     const catalog = await this.catalog(signal)
     const provider = catalog.providers.find(row => row.id === providerId)
     if (!provider) throw new Error('Speech provider unavailable')
+    requireAvailable(provider)
     const estimate = provider.setupEstimate
     if (!estimate || !Object.values(estimate).every(value => Number.isFinite(value) && value >= 0)
       || estimate.maximumMinutes < estimate.minimumMinutes) throw new Error('Preparation estimates are unknown; no automatic download')
@@ -127,6 +142,7 @@ export class WavSpeechController {
           const provider = this.validate(row.value).providers.find(row => row.id === providerId)
           if (!provider) throw new Error('Speech provider unloaded')
           report(provider)
+          requireAvailable(provider)
           if (provider.preparation.phase === 'failed') throw new Error(provider.preparation.message ?? 'Host preparation failed')
           if (ready(provider) || provider.preparation.phase === 'cancelled') return provider
         }
@@ -142,6 +158,7 @@ export class WavSpeechController {
     try { return await this.run(signal, async inner => {
       this.require('catalog'); const catalog = this.validate(await this.port.catalog(inner))
       const provider = this.provider(catalog, selection)
+      requireAvailable(provider)
       if (!ready(provider)) throw new Error('Prepare the selected provider explicitly before transcription')
       return withTemporaryWave(path, Math.min(this.budget.maxAudioBytes, catalog.maxAudioBytes), Math.min(this.budget.maxDurationSeconds, catalog.maxDurationSeconds), inner,
         async audio => {

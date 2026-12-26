@@ -44,7 +44,7 @@ export interface ISession {
      * @param attachmentId - opaque id found in the folded session log.
      * @returns the authenticated reference and decoded bytes.
      */
-    readAttachment(attachmentId: AttachmentIdType): Promise<RpcResult<{
+    readAttachment(attachment: ImageAttachmentRef): Promise<RpcResult<{
         attachment: ImageAttachmentRef;
         data: Uint8Array;
     }>>;

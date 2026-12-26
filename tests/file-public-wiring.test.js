@@ -25,7 +25,7 @@ function fixture() {
   const sessions = observable({ phase: 'ready', current: 'root', ids: ['root', 'other'],
     byId: { root: { id: 'root', cwd: root }, other: { id: 'other', cwd: root } } })
   const state = observable({ openState: 'open', running: false })
-  const description = observable({ version: '0.2.0-rc.2' })
+  const description = observable({ version: '0.3.0-rc.5' })
   const resets = [], effects = []
   const ctx = { connection: { hostDescription: description }, remote: { $on() {} },
     on: (name, fn) => { if (name === 'connection/reset') resets.push(fn); return () => { const at = resets.indexOf(fn); if (at >= 0) resets.splice(at, 1) } },

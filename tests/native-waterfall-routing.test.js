@@ -1,11 +1,11 @@
 import { Context } from '@deepseek-ai/cordis'
-import { SessionStore } from '@deepseek-ai/dsh-session'
+import { nativeSessions } from './helpers/native-session.ts'
 import { expect, it, vi } from 'vitest'
 import { NativeTerminalApi } from '../src/host/api-compat.ts'
 
 it('answers local questions before an earlier generic Gateway waterfall listener', async () => {
   const ctx = new Context()
-  new SessionStore(ctx)
+  nativeSessions(ctx)
   const agent = { id: 'fixture' }
   ctx.provide('agents')
   ctx.set('agents', { get: () => agent })

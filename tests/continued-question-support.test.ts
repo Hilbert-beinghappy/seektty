@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import type {} from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { TypertGateway } from '@deepseek-ai/dsh-api-gateway/types'
 import { UserQuestionService, UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import { TYPERT_REMOTE } from '@deepseek-ai/dsh-user-questions/remote'
@@ -13,9 +13,11 @@ import { Remote, TypertRemoteService, type InvocationDescriptor } from '@deepsee
 import { TypertRegistry, type TypertContribution } from '@deepseek-ai/dsh-typert-registry'
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway'
 import { continuedQuestionHostGate, nativeContinuedQuestionRemote } from '../src/host/continued-question-support.ts'
+import { nativePeer } from './helpers/native-peer.ts'
+import { nativeSessions } from './helpers/native-session.ts'
 import { ContinuedQuestionController } from '../src/client/continued-question-view.ts'
 import { questionSource, syntheticContinuedAnswer, syntheticContinuedProjection } from './fixtures/continued-questions.ts'
-import { freshSignal, tick } from './fixtures/optional-native-views.ts'
+import { freshSignal } from './fixtures/optional-native-views.ts'
 const descriptor = TYPERT_REMOTE.descriptors.find(row => row.method === 'answer')!
 // Generated /typert intentionally exports unknown. Assert its public contribution envelope at runtime.
 function hostContribution(value: unknown): TypertContribution {
@@ -27,8 +29,8 @@ function hostContribution(value: unknown): TypertContribution {
 const publishedHost = hostContribution(TYPERT)
 const local = { get: (endpoint: string) => endpoint === 'userQuestions/answer' ? descriptor : undefined }
 // Opaque identity for boundary fixtures. No model runtime or Agent factory is started.
-const opaqueAgent = { id: SessionId('synthetic-owner') } as Agent
-const agents = { get: () => opaqueAgent, roots: () => [opaqueAgent] }
+const opaqueAgent = { id: SessionId('synthetic-owner'), session: { header: {} } } as Agent
+const agents = { get: () => opaqueAgent }
 const unrelated: InvocationDescriptor = { ...descriptor, service: 'unrelatedFileService', implementation: 'unlinkArtifacts' }
 const invalidDescriptors: readonly InvocationDescriptor[] = [
   unrelated,
@@ -93,12 +95,13 @@ it('real Context/Registry/Gateway foreign-method counterexample cannot reach a w
   const receiver = vi.fn((key: string) => key === 'unrelatedFileService' ? alien : undefined)
   const invoke = vi.spyOn(gateway, 'invoke')
   const scope = questionSource(opaqueAgent.id)
-  const controller = new ContinuedQuestionController(scope.source, nativeContinuedQuestionRemote(gateway),
+  const peer = nativePeer(ctx)
+  const controller = new ContinuedQuestionController(scope.source, nativeContinuedQuestionRemote(gateway, peer),
     () => continuedQuestionHostGate(registry.local, receiver, agents, opaqueAgent.id).methods)
   try {
     expect(registry.local.get('userQuestions/answer')).toMatchObject(alienDescriptor)
     // Negative control: the original review's harmless foreign method is genuinely callable via this Gateway.
-    await nativeContinuedQuestionRemote(gateway).answer(opaqueAgent.id, ToolCallId('synthetic-call'), syntheticContinuedAnswer)
+    await nativeContinuedQuestionRemote(gateway, peer).answer(opaqueAgent.id, ToolCallId('synthetic-call'), syntheticContinuedAnswer)
     expect(writes).toBe(1)
     writes = 0; invoke.mockClear()
     expect(continuedQuestionHostGate(registry.local, receiver, agents, opaqueAgent.id).methods).toEqual(new Set())
@@ -108,12 +111,13 @@ it('real Context/Registry/Gateway foreign-method counterexample cannot reach a w
     expect(writes).toBe(0)
   } finally { controller.dispose(); await ctx.fiber.dispose() }
 })
-it('published rc.2 answer/attachWait descriptors retain exact Agent lookup, wire codecs and foreground stream lifetime', () => {
+it('published rc.5 answer/attachWait descriptors retain exact Agent lookup, wire codecs and foreground stream lifetime', () => {
   expect(TYPERT_REMOTE.package).toBe('@deepseek-ai/dsh-user-questions')
-  expect(TYPERT_REMOTE.descriptors.map(row => row.method)).toEqual(['answer', 'attachWait'])
-  expect(descriptor).toMatchObject({ namespace: 'userQuestions', service: 'userQuestions', invocation: { kind: 'direct' }, scope: { context: 'agent', wire: 'agentId' }, sourceLocation: { file: 'packages/interaction/user-questions/src/index.ts', line: 165 } })
+  expect(TYPERT_REMOTE.descriptors.map(row => row.method)).toEqual(['answer', 'attachWait', 'holdTimeout', 'watchTimeout'])
+  expect(descriptor).toMatchObject({ namespace: 'userQuestions', service: 'userQuestions', invocation: { kind: 'direct' }, scope: { context: 'agent', wire: 'agentId' } })
   expect(descriptor.parameters.map(row => [row.name, row.wire, row.source])).toEqual([['agent', 'agentId', 'lookup'], ['callId', 'callId', 'json'], ['answer', 'answer', 'json']])
   expect(descriptor.parameters[0]?.lookup).toBe('agent')
+  expect(descriptor.parameters[1]?.codec).toMatchObject({ mode: 'strict', typeSymbol: '@deepseek-ai/dsh-llm/types#ToolCallId' })
   const answerCodec = descriptor.parameters[2]!.codec; const receiptCodec = descriptor.result
   if (answerCodec.mode !== 'strict' || receiptCodec.mode !== 'strict') throw new Error('Published answer codecs must be strict')
   answerCodec.create().parse(syntheticContinuedAnswer)
@@ -121,13 +125,12 @@ it('published rc.2 answer/attachWait descriptors retain exact Agent lookup, wire
   expect(receiptCodec.create().parse(true)).toBe(true); expect(receiptCodec.create().parse(false)).toBe(false)
   expect(() => receiptCodec.create().parse({ success: true })).toThrow()
   const wait = TYPERT_REMOTE.descriptors.find(row => row.method === 'attachWait')!
-  expect(wait).toMatchObject({ mode: 'stream', cancellation: { parameter: 'signal' }, scope: { context: 'agent', wire: 'agentId' }, sourceLocation: { line: 216 } })
+  expect(wait).toMatchObject({ mode: 'stream', cancellation: { parameter: 'signal' }, scope: { context: 'agent', wire: 'agentId' } })
   const waitCodec = wait.result; if (waitCodec.mode !== 'strict') throw new Error('Published wait codec must be strict')
   expect(waitCodec.create().parse({ remainingMs: 10 })).toEqual({ remainingMs: 10 })
   expect(descriptor.cancellation).toBeUndefined()
 })
-it('mount gate requires actual descriptor plus callable receiver and exact registry root identity', () => {
-  const agents = { get: () => opaqueAgent, roots: () => [opaqueAgent] }
+it('mount gate requires actual descriptor plus callable receiver and an ordinary live Session', () => {
   const service = () => ({ answer() {} })
   expect(continuedQuestionHostGate(local, service, agents, opaqueAgent.id)).toMatchObject({ methods: new Set(['userQuestions/answer']), liveRoot: true })
   expect(continuedQuestionHostGate(undefined, service, agents, opaqueAgent.id).methods).toBeUndefined()
@@ -135,54 +138,69 @@ it('mount gate requires actual descriptor plus callable receiver and exact regis
   expect(continuedQuestionHostGate(local, () => undefined, agents, opaqueAgent.id).methods).toEqual(new Set())
   expect(continuedQuestionHostGate(local, () => ({ attachWait() {} }), agents, opaqueAgent.id).methods).toEqual(new Set())
   expect(continuedQuestionHostGate(local, service, undefined, opaqueAgent.id).liveRoot).toBeUndefined()
-  expect(continuedQuestionHostGate(local, service, { get: () => undefined, roots: () => [] }, opaqueAgent.id).liveRootReason).toContain('CALLER_NOT_LIVE')
-  expect(continuedQuestionHostGate(local, service, { get: () => opaqueAgent, roots: () => [{ ...opaqueAgent }] }, opaqueAgent.id).liveRootReason).toContain('DELEGATED_CALLER')
+  expect(continuedQuestionHostGate(local, service, { get: () => undefined }, opaqueAgent.id).liveRootReason).toContain('CALLER_NOT_LIVE')
+  expect(continuedQuestionHostGate(local, service, agents, SessionId('different')).liveRootReason).toContain('CALLER_NOT_LIVE')
+  for (const origin of ['subagent', 'side', 'rewind'] as const) {
+    const agent = { id: opaqueAgent.id, session: { header: { origin } } } as Agent
+    const gate = continuedQuestionHostGate(local, service, { get: () => agent }, opaqueAgent.id)
+    if (origin === 'subagent') expect(gate.liveRootReason).toContain('DELEGATED_CALLER')
+    else expect(gate.liveRoot).toBe(true)
+  }
   expect(continuedQuestionHostGate({ get: () => ({ ...descriptor, scope: { context: 'agent', wire: 'wrong' } }) }, service, agents, opaqueAgent.id).methods).toEqual(new Set())
 })
-it('adapter invokes only answer with official args and preserves genuine errors; no attachWait claim', async () => {
+it('adapter invokes only answer with official args and preserves genuine errors; no attachWait claim', async ({ onTestFinished }) => {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  const peer = nativePeer(ctx)
   const invoke = vi.fn<TypertGateway['invoke']>(async () => true)
-  const remote = nativeContinuedQuestionRemote({ invoke })
+  const remote = nativeContinuedQuestionRemote({ invoke }, peer)
   expect(await remote.answer(opaqueAgent.id, ToolCallId('synthetic-call'), syntheticContinuedAnswer)).toEqual({ ok: true, value: true })
-  expect(invoke.mock.calls[0]?.[0]).toEqual({ namespace: 'userQuestions', method: 'answer', args: { agentId: opaqueAgent.id, callId: 'synthetic-call', answer: syntheticContinuedAnswer } })
+  expect(invoke.mock.calls[0]?.[0].peer).toBe(peer)
+  expect(invoke.mock.calls[0]?.[0]).toMatchObject({ namespace: 'userQuestions', method: 'answer', args: { agentId: opaqueAgent.id, callId: 'synthetic-call', answer: syntheticContinuedAnswer } })
   const native = new UserQuestionError('Synthetic bad batch', 'BAD_ANSWER'); invoke.mockRejectedValueOnce(native)
   await expect(remote.answer(opaqueAgent.id, ToolCallId('synthetic-call'), syntheticContinuedAnswer)).rejects.toBe(native)
   invoke.mockResolvedValueOnce('unknown'); await expect(remote.answer(opaqueAgent.id, ToolCallId('synthetic-call'), syntheticContinuedAnswer)).rejects.toThrow('unknown receipt')
   expect(invoke.mock.calls.every(([request]) => request.method === 'answer' && request.signal === undefined)).toBe(true)
 })
 it('actual official question service + projection keeps steer queued until synthetic Session admits user/message', async () => {
-  const ctx = new Context(); const sessions = new SessionStore(ctx); const projections = new SessionProjectionRegistry(ctx)
-  const service = new UserQuestionService(ctx); await tick()
-  const session = sessions.create(SessionId('synthetic-native-question-owner'))
+  const ctx = new Context(); const sessions = nativeSessions(ctx); const projections = new SessionProjectionRegistry(ctx)
+  // Cordis runs the question projection registration in the plugin's initialization hook.
+  await ctx.plugin(UserQuestionService, {})
+  const service = ctx.userQuestions
+  const session = await sessions.create(SessionId('synthetic-native-question-owner'))
   const queued: UserMessage[] = []
   // Minimal service caller only: exact registered object, real in-memory Session, and inert inbox/steer.
   // This does not claim an authenticated carrier or a real Agent loop.
   const unsupported = (): never => { throw new Error('Unexpected fixture Agent operation') }
   const caller: Agent = { id: session.id, session, options: {}, ctx, status: 'idle',
+    model: { current: unsupported, select: unsupported },
     inbox: { nextTurn: queued, nextStep: [], clear: unsupported, append: unsupported, prepend: unsupported, replace: unsupported, remove: unsupported, splice: unsupported },
     cancel: unsupported, whenIdle: unsupported, runMaintenance: unsupported, send: unsupported, followup: unsupported, inject: unsupported,
     steer: (message: UserMessage) => { queued.push(message) },
   }
-  let root = true; let current: Agent | undefined = caller
-  ctx.provide('agents'); ctx.set('agents', { get: () => current, roots: () => root ? [caller] : [] })
+  let current: Agent = caller
+  ctx.provide('agents'); ctx.set('agents', { get: () => current })
   try {
     const callId = ToolCallId('synthetic-call'); const questions = syntheticContinuedProjection.active[0]!.questions
     session.append('tool/ptc-dispatch', { rootCallId: ToolCallId('synthetic-parent'), parentCallId: ToolCallId('synthetic-parent'), subCallId: callId, name: 'ask_user_question', arguments: { questions }, isError: false, content: [{ type: 'text', text: '{"pending":true}' }] })
     const scope = questionSource(session.id)
-    scope.set({ projection: projections.snapshot(session).values.userQuestions })
+    scope.set({ projection: projections.getProjections(session).values.userQuestions })
     expect(scope.source.getSnapshot().projection).toMatchObject({ active: [{ state: 'continued' }], settled: [] })
     expect(() => service.answer(caller, callId, { answers: [] })).toThrowError(expect.objectContaining({ code: 'BAD_ANSWER' }))
     const answer = vi.fn(async (_agentId: SessionId, call: ToolCallId, batch: typeof syntheticContinuedAnswer) => ({ ok: true as const, value: service.answer(caller, call, batch) }))
     const controller = new ContinuedQuestionController(scope.source, { answer }, () => new Set(['userQuestions/answer']))
     await expect(controller.answer(controller.rows()[0]!, syntheticContinuedAnswer, freshSignal())).resolves.toBe('queued')
     expect(queued).toHaveLength(1); expect(queued[0]?.source).toMatchObject({ kind: 'user-question-reply', callId })
-    expect(projections.snapshot(session).values.userQuestions).toMatchObject({ active: [{ state: 'continued' }], settled: [] })
+    expect(projections.getProjections(session).values.userQuestions).toMatchObject({ active: [{ state: 'continued' }], settled: [] })
     expect(() => service.answer(caller, callId, syntheticContinuedAnswer)).toThrowError(expect.objectContaining({ code: 'REPLY_QUEUED' }))
     session.append('user/message', queued.shift()!, { surfaceOp: 'append' })
-    scope.set({ projection: projections.snapshot(session).values.userQuestions })
+    scope.set({ projection: projections.getProjections(session).values.userQuestions })
     expect(controller.rows()[0]?.status).toBe('settled'); expect(controller.rows()[0]?.answers).toEqual(syntheticContinuedAnswer.answers)
     expect(service.answer(caller, callId, syntheticContinuedAnswer)).toBe(false)
-    root = false; expect(() => service.answer(caller, callId, syntheticContinuedAnswer)).toThrowError(expect.objectContaining({ code: 'DELEGATED_CALLER' }))
-    root = true; current = { ...caller }; expect(() => service.answer(caller, callId, syntheticContinuedAnswer)).toThrowError(expect.objectContaining({ code: 'CALLER_NOT_LIVE' }))
+    const child = await sessions.create(SessionId('synthetic-child'), { origin: 'subagent', parentSession: session.id })
+    current = { ...caller, id: child.id, session: child }
+    expect(() => service.answer(current, callId, syntheticContinuedAnswer)).toThrowError(expect.objectContaining({ code: 'DELEGATED_CALLER' }))
+    current = { ...caller }; expect(() => service.answer(caller, callId, syntheticContinuedAnswer)).toThrowError(expect.objectContaining({ code: 'CALLER_NOT_LIVE' }))
     controller.dispose(); expect(scope.listeners.size).toBe(0)
   } finally { await ctx.fiber.dispose() }
 })

@@ -10,7 +10,7 @@ import { wavSpeechCommand, speechProviderDetail } from '../src/client/wav-speech
 import { scopedSource, scriptedOverlays } from './fixtures/optional-native-views.ts'
 
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
-describe.skipIf(!stock)('published rc.2 speech Gateway → WAV controller → explicit draft insertion', () => {
+describe.skipIf(!stock)('published dsh 0.3.0-rc.5 speech Gateway → WAV controller → explicit draft insertion', () => {
   let host, root, temps, path, scope, port, controller, draft, revision, text
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'seektty-speech-fixture-')); temps = join(root, 'private'); await mkdir(temps)
@@ -32,7 +32,7 @@ describe.skipIf(!stock)('published rc.2 speech Gateway → WAV controller → ex
   it('admits exactly all six published descriptors without preparing on catalog read', async () => {
     for (const descriptor of host.contract.descriptors) expect(port.reason(descriptor.method)).toBeUndefined()
     const catalog = await controller.catalog(signal())
-    expect(catalog.selection).toEqual(selection)
+    expect(catalog.selection).toEqual({ ...selection, mode: 'explicit' })
     expect(host.calls.prepare).toEqual([]); expect(host.calls.transcribe).toEqual([])
     expect(draft.insert).not.toHaveBeenCalled()
     // The fixture is deliberately mounted without a Loader/Profile entry: real configure refuses persistence.
@@ -47,6 +47,28 @@ describe.skipIf(!stock)('published rc.2 speech Gateway → WAV controller → ex
       scope.source.getSnapshot(), () => scope.source.getSnapshot())
     const invoke = vi.spyOn(host.gateway, 'invoke')
     await expect(bad.catalog(signal())).rejects.toThrow('descriptor absent or incompatible')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['wire name', d => ({ ...d, parameters: [{ ...d.parameters[0], wire: 'alias' }] })],
+    ['optional input', d => ({ ...d, parameters: [{ ...d.parameters[0], acceptsUndefined: true }] })],
+    ['result codec', d => ({ ...d, result: { mode: 'src-json' } })],
+    ['cancellation', d => ({ ...d, cancellation: undefined })],
+    ['receiver alias', d => ({ ...d, implementation: 'alternate' })],
+  ])('refuses a changed transcribe %s before dispatch', async (_, change) => {
+    const descriptor = change(host.registry.local.get('speech/transcribe'))
+    const bad = createWavSpeechPort({ get: name => name === 'typert'
+      ? { local: { get: () => descriptor } } : host.ctx.get(name) },
+      scope.source.getSnapshot(), () => scope.source.getSnapshot())
+    const invoke = vi.spyOn(host.gateway, 'invoke')
+    await expect(bad.transcribe({ ...selection, audioBase64: waveFixture().toString('base64') }, signal())).rejects.toThrow('descriptor absent or incompatible')
+    expect(invoke).not.toHaveBeenCalled()
+  })
+  it('refuses missing Connection admission before dispatch without reporting an unknown write', async () => {
+    const missing = createWavSpeechPort({ get: name => name === 'connection' ? undefined : host.ctx.get(name) },
+      scope.source.getSnapshot(), () => scope.source.getSnapshot())
+    const invoke = vi.spyOn(host.gateway, 'invoke')
+    await expect(missing.configure(selection, signal())).rejects.toThrow('Connection')
     expect(invoke).not.toHaveBeenCalled()
   })
   it('refuses absent capabilities and reconnection reuse even when service methods have matching names', async () => {
@@ -222,13 +244,25 @@ describe.skipIf(!stock)('published rc.2 speech Gateway → WAV controller → ex
     await expect(controller.transcribeFile(path, selection, signal())).rejects.toThrow('explicitly')
     expect(host.calls.transcribe).toEqual([]); expect(await readdir(temps)).toEqual([])
   })
+  it('stops observation when the Host requires sign-in and does not prepare or transcribe', async () => {
+    host.setState({ phase: 'unavailable', reason: 'sign-in-required' })
+    const [provider] = (await controller.catalog(signal())).providers
+    expect(speechProviderDetail(provider)).toMatch(/登录|sign in/iu)
+    await expect(controller.watchPreparation(selection.providerId, signal(), vi.fn())).rejects.toThrow(/登录|sign in/iu)
+    await expect(controller.preparationOffer(selection.providerId, signal())).rejects.toThrow(/登录|sign in/iu)
+    await expect(controller.transcribeFile(path, selection, signal())).rejects.toThrow(/登录|sign in/iu)
+    expect(host.calls.prepare).toEqual([])
+    expect(host.calls.transcribe).toEqual([])
+    expect(await readdir(temps)).toEqual([])
+  })
   it('sends real canonical protocol arguments over fixture loopback into the actual official Gateway, with no external service', async () => {
     // Transport/admission-only fixture route, deliberately not a production speech URL.
+    const peer = host.ctx.get('connection').createPeer({ principal: { kind: 'owner' } })
     const server = createServer(async (req, res) => {
       try {
         const chunks = []; for await (const chunk of req) chunks.push(chunk)
         const request = JSON.parse(Buffer.concat(chunks).toString())
-        const value = await host.gateway.invoke(request)
+        const value = await host.gateway.invoke({ ...request, peer })
         res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value))
       } catch (error) { res.writeHead(400); res.end(String(error)) }
     })

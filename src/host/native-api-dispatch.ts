@@ -1,6 +1,6 @@
 /** Terminal unary protocol adapter. Exact tested target is declared in dsh-compat.ts. */
 
-import type { InvokeRemoteRequest, TypertGateway } from '@deepseek-ai/dsh-api-gateway/types'
+import type { TerminalGateway } from './terminal-peer.ts'
 import { z } from 'zod'
 
 const record = z.record(z.string(), z.unknown())
@@ -21,7 +21,7 @@ export interface TerminalDomainReads {
  * schemas. No Agent, model-selection, credential, or persistence state lives here.
  */
 export async function dispatchTerminalRequest(
-  gateway: Pick<TypertGateway, 'invoke'>,
+  gateway: Pick<TerminalGateway, 'invoke'>,
   reads: TerminalDomainReads,
   method: string,
   payload: unknown,
@@ -31,8 +31,7 @@ export async function dispatchTerminalRequest(
   signal.throwIfAborted()
   const p = record.parse(payload)
   const call = (namespace: string, name: string, args: Readonly<Record<string, unknown>> = {}) => {
-    const request: InvokeRemoteRequest = { namespace, method: name, args, signal }
-    return gateway.invoke(request)
+    return gateway.invoke({ namespace, method: name, args, signal })
   }
   if (method === 'host.describe') return reads.describeHost(signal)
   if (method === 'session.history' || method === 'subagent.history') return reads.readHistory(p, method.startsWith('subagent'), signal)
@@ -48,7 +47,7 @@ export async function dispatchTerminalRequest(
   if (method === 'host.pickDirectory') return { path: await call('directoryPicker', 'pick') }
   if (method === 'host.listDirectory') return call('directoryPicker', 'list', { path: p.path })
   if (method === 'host.createDirectory') return { path: await call('directoryPicker', 'createDirectory', p) }
-  if (method === 'host.openPath') return call('session', 'openWorkspacePath', { request: p })
+  if (method === 'host.openPath') return call('desktopFiles', 'open', { request: p })
   if (method === 'settings.describe') return call('settings', 'describe')
   if (method === 'settings.openDocument') return call('settings', 'openSettingsDocument')
   if (['settings.mutate', 'settings.update', 'settings.replace'].includes(method)) {
@@ -70,7 +69,7 @@ export async function dispatchTerminalRequest(
       ...entry, active: active.has(z.string().parse(entry.provider)),
     })) }
   }
-  if (method === 'llm.models') return call('session', 'modelCatalog')
+  if (method === 'llm.models') return call('models', 'catalog')
   if (method === 'llm.discoverModels') {
     const { settingsNs, ...request } = p
     return { models: await call('llm', 'discoverModels', { settingsNs, request }) }

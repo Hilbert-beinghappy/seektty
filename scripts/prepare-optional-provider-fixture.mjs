@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Fetch four exact official artifacts; preserve stock Host dependency identities. */
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, mkdirSync, readdirSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -8,6 +8,11 @@ const [stockInput, outputInput] = process.argv.slice(2)
 if (!stockInput || !outputInput) throw new Error('Usage: node scripts/prepare-optional-provider-fixture.mjs <verified-stock-node_modules> <new-isolated-output-dir>')
 const stock = resolve(stockInput), output = resolve(outputInput), modules = join(output, 'node_modules')
 if (existsSync(output)) throw new Error('Output must be a new directory; existing fixtures and user files are never overwritten')
+const version = '0.3.0-rc.5'
+for (const dep of ['dsh', 'dsh-tools', 'dsh-scope']) {
+  const pkg = JSON.parse(readFileSync(join(stock, '@deepseek-ai', dep, 'package.json'), 'utf8'))
+  if (pkg.name !== `@deepseek-ai/${dep}` || pkg.version !== version) throw new Error(`Expected official ${dep}@${version}`)
+}
 const names = ['dsh-browser-use', 'dsh-computer-use', 'dsh-experimental-browser-use-runtime', 'dsh-experimental-computer-use-cua-driver-mcp']
 mkdirSync(modules, { recursive: true })
 for (const row of readdirSync(stock)) {
@@ -22,10 +27,10 @@ for (const row of readdirSync(stock)) {
 }
 const receipts = []
 for (const short of names) {
-  const name = `@deepseek-ai/${short}`, response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/0.2.0-rc.2`, { signal: AbortSignal.timeout(45000) })
+  const name = `@deepseek-ai/${short}`, response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(name)}/${version}`, { signal: AbortSignal.timeout(45000) })
   if (!response.ok) throw new Error(`${name}: npm metadata HTTP ${response.status}`)
   const metadata = await response.json()
-  if (metadata.name !== name || metadata.version !== '0.2.0-rc.2') throw new Error(`${name}: wrong published package identity`)
+  if (metadata.name !== name || metadata.version !== version) throw new Error(`${name}: wrong published package identity`)
   const url = new URL(metadata.dist.tarball)
   if (url.protocol !== 'https:' || url.hostname !== 'registry.npmjs.org') throw new Error(`${name}: unexpected artifact origin`)
   const archiveResponse = await fetch(url, { signal: AbortSignal.timeout(45000) })

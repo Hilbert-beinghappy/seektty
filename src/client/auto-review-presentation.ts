@@ -1,4 +1,4 @@
-/** Presentation contract tested against published dsh 0.2.0-rc.2. */
+/** Presentation contract tested against published dsh 0.3.0-rc.5. */
 export function autoReviewDenial(block: {
   readonly isError?: boolean
   readonly error?: { readonly name?: string; readonly code?: string; readonly reason?: unknown }

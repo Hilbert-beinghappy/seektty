@@ -5,11 +5,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { officialFileReceiptFixture } from './fixtures/file-receipt-official.js'
 import { createFileReceiptPort } from '../src/host/file-receipt-bridge.ts'
+import { terminalPeer } from '../src/host/terminal-peer.ts'
 import { FileAttachmentController, referencePromptText } from '../src/client/file-attachments.ts'
 
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
 // Explicit official fixture path prevents probing arbitrary user Profiles or accounts.
-describe.skipIf(!stock)('published rc.2 receipt service → Host bridge → controller → native prompt', () => {
+describe.skipIf(!stock)('published rc.5 receipt service → Host bridge → controller → native prompt', () => {
   let root, host
   const budget = { maxFileBytes: 8, maxTotalBytes: 16, maxFiles: 3 }
   beforeEach(async () => {
@@ -24,7 +25,7 @@ describe.skipIf(!stock)('published rc.2 receipt service → Host bridge → cont
     return { port, controller, reconnect: () => { scope = { ...scope, generation: 2 }; controller.clear() } }
   }
   async function prompt(content, agent = host.primary, requestId = 'fixture-send') {
-    return host.gateway.invoke({ namespace: 'session', method: 'prompt', args: { request: {
+    return host.gateway.invoke({ peer: host.peer, namespace: 'session', method: 'prompt', args: { request: {
       sessionId: agent.id, requestId, content, mode: 'queue',
     } } })
   }
@@ -42,7 +43,7 @@ describe.skipIf(!stock)('published rc.2 receipt service → Host bridge → cont
     const untouched = await port.remote.fileUploads.upload(host.primary.id, { data: 'eA==', name: 'other' })
     host.uploads.retirePrompt(host.primary, 'fixture-send')
     expect(host.uploads.resolve(host.primary, staged.receiptId)).toBeUndefined()
-    expect(host.uploads.resolve(host.primary, untouched.value.receiptId)).toEqual(untouched.value.file)
+    expect(host.uploads.resolve(host.primary, untouched.value.receiptId)).toEqual({ type: 'file', attachment: untouched.value.file })
     controller.clear(); controller.dispose()
   })
   it('queries actual Host workspace references and sends path text without uploading the target', async () => {
@@ -61,11 +62,20 @@ describe.skipIf(!stock)('published rc.2 receipt service → Host bridge → cont
     const staged = await f.controller.addPath(path)
     await expect(prompt(f.controller.promptParts(), host.foreign)).rejects.toThrow('not uploaded for this session')
     expect(host.foreign.inbox.nextTurn).toEqual([])
-    expect(host.uploads.resolve(host.primary, staged.receiptId)).toEqual(staged.file)
+    expect(host.uploads.resolve(host.primary, staged.receiptId)).toEqual({ type: 'file', attachment: staged.file })
     f.reconnect()
     await expect(f.controller.addPath(path)).rejects.toThrow('changed')
     expect(f.controller.draft).toEqual([])
     f.controller.dispose()
+  })
+  it('keeps a disposed terminal Peer from staging a file or querying the workspace', async () => {
+    const { port, controller } = scoped(host)
+    const store = vi.spyOn(host.attachments, 'saveFile')
+    await terminalPeer(host.ctx).dispose()
+    await expect(port.remote.fileReferences.list(host.primary.id, '')).rejects.toThrow('Peer has been disposed')
+    await expect(port.remote.fileUploads.upload(host.primary.id, { data: 'eA==' })).rejects.toThrow('Peer has been disposed')
+    expect(store).not.toHaveBeenCalled()
+    controller.dispose()
   })
   it('enforces bytes/count budgets before reaching the actual official store', async () => {
     const f = scoped(host); const store = vi.spyOn(host.attachments, 'saveFile')
@@ -101,7 +111,7 @@ describe.skipIf(!stock)('published rc.2 receipt service → Host bridge → cont
     await expect(controller.addPath(path)).rejects.toThrow('outcome unknown')
     expect(controller.draft).toEqual([]); expect(controller.bytes).toBe(0)
     pause.resolve(); const result = await late.promise
-    expect(host.uploads.resolve(host.primary, result.receiptId)).toEqual(result.file)
+    expect(host.uploads.resolve(host.primary, result.receiptId)).toEqual({ type: 'file', attachment: result.file })
     expect(controller.draft).toEqual([]); expect(store).toHaveBeenCalledOnce()
     controller.clear(); controller.clear(); controller.dispose(); controller.dispose()
   })
@@ -116,7 +126,7 @@ describe.skipIf(!stock)('published rc.2 receipt service → Host bridge → cont
     await started.promise; abort.abort(new Error('fixture cancel')); await rejected
     pause.resolve(); await stored.promise; await new Promise(resolve => setTimeout(resolve, 0))
     expect(f.controller.draft).toEqual([]); expect(f.controller.bytes).toBe(0)
-    expect(host.uploads.resolve(host.primary, prior.value.receiptId)).toEqual(prior.value.file)
+    expect(host.uploads.resolve(host.primary, prior.value.receiptId)).toEqual({ type: 'file', attachment: prior.value.file })
     // The official service has no receipt revoke Remote; persistent bytes stay Host-owned.
     f.controller.dispose()
   })

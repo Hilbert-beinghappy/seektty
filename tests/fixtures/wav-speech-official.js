@@ -1,4 +1,4 @@
-/** Actual published rc.2 registry/Gateway/speech controller and provider registry.
+/** Actual dsh 0.3.0-rc.5 registry/Gateway/speech controller and provider registry.
  * Recognizer and Connection admission are inert fixture seams: no model, microphone or download.
  */
 import { createRequire } from 'node:module'
@@ -18,7 +18,7 @@ export async function officialWavSpeechFixture(stockNodeModules, { scopedService
   const require = stockNodeModules ? createRequire(join(stockNodeModules, '..', 'package.json')) : createRequire(import.meta.url)
   const load = name => import(pathToFileURL(require.resolve(name)).href)
   const [{ Context }, { TypertRegistry }, { TypertGatewayService }, { default: SpeechToText },
-    { default: SpeechController }, { TYPERT }, { TYPERT_REMOTE }, { OperatorPeer }] = await Promise.all([
+    { default: SpeechController }, { TYPERT }, { TYPERT_REMOTE }, { Peer }] = await Promise.all([
     load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-typert-registry'), load('@deepseek-ai/dsh-api-gateway'),
     load('@deepseek-ai/dsh-experimental-speech-to-text'), load('@deepseek-ai/dsh-experimental-api-speech-to-text'),
     load('@deepseek-ai/dsh-experimental-api-speech-to-text/typert'), load('@deepseek-ai/dsh-experimental-api-speech-to-text/remote'),
@@ -31,11 +31,11 @@ export async function officialWavSpeechFixture(stockNodeModules, { scopedService
       await ctx.plugin({ name: 'synthetic-speech-services', apply: child => { serviceCtx = child } })
     }
     const routes = new Map()
-    serviceCtx.provide('connection', { operator: new OperatorPeer(serviceCtx), rpc: { intercept: () => () => {} },
+    serviceCtx.provide('connection', { createPeer: options => new Peer(serviceCtx, options), rpc: { intercept: () => () => {} },
       fetch: { register: route => { routes.set(route.path, route); return () => routes.delete(route.path) } } })
     const registry = new TypertRegistry(serviceCtx); registry.register(TYPERT)
     const gateway = new TypertGatewayService(serviceCtx, { websocketHeartbeatIntervalMs: 30_000, streamInboxBytes: 1_048_576 })
-    const service = new SpeechToText(serviceCtx, { defaultProvider: { get: () => 'fixture-asr' }, language: { get: () => 'en' } })
+    const service = new SpeechToText(serviceCtx, { defaultProvider: { get: () => 'fixture-asr' }, autoOrder: [], language: { get: () => 'en' } })
     const listeners = new Set()
     let state = { phase: 'ready' }, preparationError, cancelWork, transcriptionWork
     const calls = { prepare: [], cancel: 0, transcribe: [] }

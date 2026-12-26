@@ -1,14 +1,15 @@
-/** Same-process rc.2 Files composition, scoped to an exact ordinary live Agent. */
+/** Same-process 0.3.0-rc.5 Files composition, scoped to an exact ordinary live Agent. */
 import { symbols, type Context } from '@deepseek-ai/cordis'
+import { terminalPeer } from './terminal-peer.ts'
 import { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionOpenWorkspacePathValue } from '@deepseek-ai/dsh-api-session-controller/types'
-import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-session-controller/remote'
+import type { DesktopFileOpenValue } from '@deepseek-ai/dsh-api-workspace-files/types'
+import { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type { TuiManagementBridge } from '../protocol.ts'
 import { createFileReceiptPort, type FileReceiptScope } from './file-receipt-bridge.ts'
 
-const openDescriptor = TYPERT_REMOTE.descriptors.find(row => row.id === '@deepseek-ai/dsh-api-session-controller#session/openWorkspacePath')!
+const openDescriptor = TYPERT_REMOTE.descriptors.find(row => row.id === '@deepseek-ai/dsh-api-workspace-files#desktopFiles/open')!
 function descriptorContract(d: InvocationDescriptor): string {
   const codec = (c: InvocationDescriptor['result']) => c.mode === 'strict'
     ? { mode: c.mode, typeSymbol: c.typeSymbol, factory: typeof c.create === 'function' } : { mode: c.mode }
@@ -26,7 +27,7 @@ export function createFileIntakeManagement(ctx: Context): Pick<TuiManagementBrid
   const read = (sessionId: string): { scope: FileReceiptScope; owner?: object } => {
     const agents = ctx.get('agents'), agent = agents?.get(SessionId(sessionId))
     const live = agent !== undefined && agent.id === sessionId
-      && agents?.roots().some(root => original(root) === original(agent)) === true
+      && agent.session.header.origin !== 'subagent'
     const rawAgent = original(agent), uploads = original(ctx.get('fileUploads' as never))
     const store = original(agent?.ctx.get('attachments'))
     const key = live && typeof rawAgent === 'object' && rawAgent !== null ? rawAgent : undefined
@@ -59,12 +60,12 @@ export function createFileIntakeManagement(ctx: Context): Pick<TuiManagementBrid
           signal?.throwIfAborted()
           const scope = read(sessionId)
           if (!scope.scope.ready) throw new Error('Exact live ordinary Agent is unavailable')
-          const endpoint = ctx.get('typert')?.local.get('session/openWorkspacePath')
+          const endpoint = ctx.get('typert')?.local.get('desktopFiles/open')
           if (endpoint === undefined || descriptorContract(endpoint) !== descriptorContract(openDescriptor)) throw new Error('Native external file opening is unavailable')
           const result = openDescriptor.result, parameter = openDescriptor.parameters[0]!.codec
           if (result.mode !== 'strict' || parameter.mode !== 'strict') throw new Error('Native external-open codec is unknown')
-          const value = result.create().parse(await ctx.typertGateway.invoke({ namespace: 'session', method: 'openWorkspacePath',
-            args: { request: parameter.create().parse(request) }, ...(signal === undefined ? {} : { signal }) })) as SessionOpenWorkspacePathValue
+          const value = result.create().parse(await ctx.typertGateway.invoke({ peer: terminalPeer(ctx), namespace: 'desktopFiles', method: 'open',
+            args: { request: parameter.create().parse(request) }, ...(signal === undefined ? {} : { signal }) })) as DesktopFileOpenValue
           signal?.throwIfAborted()
           if (read(sessionId).owner !== scope.owner) throw new Error('External file opening outcome unknown: Agent changed')
           return { ok: true, value }

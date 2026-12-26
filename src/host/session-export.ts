@@ -1,16 +1,15 @@
-/** Terminal presentation plus official dsh 0.2.0-rc.2 streaming Session export. */
+/** Terminal presentation plus official dsh 0.3.0-rc.5 streaming Session export. */
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
-import type { SessionController } from '@deepseek-ai/dsh-api-session-controller'
-import type { ToolCallView } from '@deepseek-ai/dsh-tools/presentation'
-import type {} from '@deepseek-ai/dsh-tools'
+import type { SessionLogSnapshot } from '@deepseek-ai/dsh-session-query'
+import type { ToolCallView } from '@deepseek-ai/dsh-tools'
 import { sessionLogExportDeps, flushLiveSessionLog, readSessionLogText, streamSessionLogZip,
   sessionLogZipFilename, DEFAULT_SESSION_LOG_COMPRESSION_LEVEL } from '@deepseek-ai/dsh-session-log-export'
 import { toAssistantBlocks } from '../../vendor/client-runtime/client/sessions/conversation.js'
 import type { MarkdownConversationNode } from '../client/conversation-markdown.ts'
 import { toolPresenterScope } from './tool-presenter-scope.ts'
 
-type Inspection = Awaited<ReturnType<SessionController['inspect']>>
+type Inspection = Omit<SessionLogSnapshot, 'session'> & { meta: SessionLogSnapshot['session'] }
 type CallPresenter = (name: string, args: unknown) => ToolCallView | undefined
 export interface SessionExportSource {
   inspect(id: SessionId, signal: AbortSignal): Promise<Inspection>
@@ -20,7 +19,13 @@ export interface SessionExportSource {
 /** Presentation reads never resume an Agent or change its credentials. */
 export function sessionExportSource(ctx: Context): SessionExportSource {
   return {
-    inspect: (id, signal) => ctx.sessionController.inspect(id, signal),
+    inspect: async (id, signal) => {
+      signal.throwIfAborted()
+      // readSession validates one detached log and does not accept an AbortSignal.
+      const { session, inheritedEventCount, events } = await ctx.sessionQuery.readSession(id)
+      signal.throwIfAborted()
+      return { meta: session, inheritedEventCount, events }
+    },
     presenter: async (id, signal) => {
       const lease = await toolPresenterScope(ctx, id, signal)
       return { present: (name, args) => ctx.tools.get(name, lease.scope)?.presentCall?.(args),

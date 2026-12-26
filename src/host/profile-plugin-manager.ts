@@ -15,15 +15,13 @@ import {
   statSync,
 } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { load } from 'js-yaml'
 import crossSpawn from 'cross-spawn'
 import type {} from '@deepseek-ai/cordis'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { DEFAULT_PROFILE_BUNDLES, PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import {
-  DEFAULT_PROFILE_BUNDLES,
   initProfile,
   PROFILE_PATCH_FILENAME,
-  PROFILE_TEMPLATES,
   PROFILES_DIR,
   readProfileManifest,
   resolveBundleDir,
@@ -214,7 +212,7 @@ function validPatch(packageDir: string, patch: string | readonly string[]): bool
     const realPath = realpathSync(path)
     const within = relative(root, realPath)
     if (within === '..' || within.startsWith(`..${sep}`) || isAbsolute(within)) return false
-    return Array.isArray(load(readFileSync(realPath, 'utf8'), { schema: entryListSchema }))
+    return Array.isArray(parseEntryYaml(readFileSync(realPath, 'utf8')))
   } catch {
     return false
   }
@@ -556,7 +554,7 @@ export class ProfilePluginManager {
       ))
     }
     if (copyFrom === undefined) {
-      const template = PROFILE_TEMPLATES[name] ?? PROFILE_TEMPLATES.tui
+      const template = PROFILE_TEMPLATES[name]
       initProfile(target, convertedBundles(
         template?.bundles ?? DEFAULT_PROFILE_BUNDLES,
         options,

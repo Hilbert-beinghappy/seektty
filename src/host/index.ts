@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-cmdline'
-import type { InProcessConnectionHandle } from '@deepseek-ai/dsh-client-connection/in-process'
+import type { InProcessConnectionHandle } from './in-process.ts'
 import type { IApiClient } from '../../vendor/api-contract/fetch/client.js'
 import { NativeTerminalApi } from './api-compat.ts'
 import type { ClientConnectionRpc } from '@deepseek-ai/dsh-client-connection'
@@ -21,7 +21,7 @@ export const name = 'tui-runner'
 /** Host services required before the terminal can assemble its Client Runtime. */
 export const inject = [
   'configEditor', 'profileContext',
-  'agents', 'agentPresets', 'tools', 'sessionQuery', 'sessionController', 'jobController', 'workspaceController', 'workspaceFiles', 'typertGateway', 'connection', 'settings', 'credentials', 'profilePluginManager', 'tuiMarketplaceProviders', TUI_STARTUP_SERVICE,
+  'agents', 'agentPresets', 'tools', 'sessionQuery', 'sessionController', 'modelController', 'jobController', 'workspaceController', 'workspaceFiles', 'typertGateway', 'connection', 'settings', 'credentials', 'profilePluginManager', 'tuiMarketplaceProviders', TUI_STARTUP_SERVICE,
 ]
 
 /** Structural launch values crossing the Host/Client TypeScript-program boundary. */
@@ -62,7 +62,7 @@ async function run(ctx: Context): Promise<void> {
   const surface = await startTui({
     ...startup,
     api: new NativeTerminalApi(ctx),
-    rpc: connection.clientRpc,
+    rpc: connection.clientRpcFor(ctx),
     management: createTuiManagementBridge(ctx, startup.cwd),
   })
   if (!isActive(ctx)) {

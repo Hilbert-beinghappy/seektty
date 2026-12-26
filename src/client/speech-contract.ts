@@ -1,7 +1,8 @@
-/** Narrow adapter contract verified against published dsh 0.2.0-rc.2 speech Remote. */
+/** Narrow adapter contract verified against published dsh 0.3.0-rc.5 speech Remote. */
 export type SpeechMethod = 'catalog' | 'configure' | 'follow' | 'prepare' | 'cancelPreparation' | 'transcribe'
 export interface SpeechPreparation {
-  readonly phase: 'unprepared' | 'ready' | 'standby' | 'cancelled' | 'downloading' | 'checking' | 'loading' | 'waking' | 'cancelling' | 'failed'
+  readonly phase: 'unprepared' | 'unavailable' | 'ready' | 'standby' | 'cancelled' | 'downloading' | 'checking' | 'loading' | 'waking' | 'cancelling' | 'failed'
+  readonly reason?: 'sign-in-required'
   readonly resource?: string; readonly completedBytes?: number; readonly totalBytes?: number
   readonly startedAt?: number; readonly message?: string
   readonly step?: string
@@ -19,7 +20,7 @@ export interface SpeechProvider {
 }
 export interface SpeechCatalog {
   readonly providers: readonly SpeechProvider[]
-  readonly selection: { readonly providerId: string; readonly language: string }
+  readonly selection: { readonly mode: 'auto' | 'explicit'; readonly providerId: string; readonly language: string }
   readonly maxAudioBytes: number; readonly maxDurationSeconds: number
 }
 export interface SpeechTranscript { readonly text: string; readonly audioSeconds: number; readonly inferenceSeconds: number }

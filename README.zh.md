@@ -1,4 +1,4 @@
-> **发布兼容性：** 当前已测 Host 是官方 `0.2.0-rc.2`，SeekTTY `1.3.0` 与该版本配套。新功能、修复和安装说明见[发布说明](docs/release-v1.3.0.md)，精确包与验证结果见[发布验证](docs/release-v1.3.0-verification.md)。
+> **源码适配版** 当前已测 Host 是官方 `0.3.0-rc.5`。请按下方源码构建步骤安装。npm 已发布的 SeekTTY `1.3.0` 仍配套 `0.2.0-rc.2`，详见[发布说明](docs/release-v1.3.0.md)和[发布验证](docs/release-v1.3.0-verification.md)。
 
 <div align="center">
 
@@ -10,8 +10,8 @@
 
 <p>
   <a href="https://github.com/Hilbert-beinghappy/seektty/releases"><img src="https://img.shields.io/badge/Version-1.3.0-orange" alt="Version 1.3.0"></a>
-  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-5B5BD6" alt="DeepSeek Harness 0.2.0-rc.2">
-  <img src="https://img.shields.io/badge/Node-%5E22.19.0%20%7C%7C%20%3E%3D24-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22.19 or newer">
+  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.5-5B5BD6" alt="DeepSeek Harness 0.3.0-rc.5">
+  <img src="https://img.shields.io/badge/Node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-339933?logo=nodedotjs&logoColor=white" alt="Node.js ^24.22.3 || >=26.13.1">
   <a href="https://github.com/Hilbert-beinghappy/seektty/actions"><img src="https://github.com/Hilbert-beinghappy/seektty/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow" alt="MIT License"></a>
 </p>
@@ -44,10 +44,10 @@
 
 ## 开发分支
 
-从仓库根目录构建并安装本地 SeekTTY 包：
+请使用 Node.js `^24.22.3` 或 `>=26.13.1` 和 pnpm `11.7.0`，从仓库根目录构建并安装本地 SeekTTY 包。
 
 ```sh
-pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.2.0-rc.2
+pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.3.0-rc.5
 pnpm install --frozen-lockfile
 pnpm run build
 pnpm pack
@@ -55,7 +55,7 @@ dsh plugin --profile tui add --config.enable-global-virtual-store=false ./seektt
 dsh --profile tui
 ```
 
-本地 tarball 用于源码开发与测试；使用正式版本请按下方精确 npm 版本安装。
+本地压缩包用于源码开发与测试。安装正式版时，请使用下方指定的 npm 版本。
 
 ## 快速开始
 
@@ -172,7 +172,7 @@ Clarify 一次提出一个聚焦问题，把已确认的决定带入后续问题
 
 SeekTTY 从当前 Harness Profile 动态读取这些目录。暂不支持的可选能力会安全降级，专用终端界面则可以持续演进。
 
-权限切换使用原生 Host 命令及其执行结果。成功后菜单关闭，失败时在菜单内保留错误供重试；完全访问与未知风险预设仍需确认，切换会话后必须重新选择权限。命令适配器使用已测 dsh `0.2.0-rc.2` 契约；遇到未知契约直接拒绝，不换参数重试可能已经执行的命令。
+权限切换使用原生 Host 命令及其执行结果。成功后菜单关闭，失败时在菜单内保留错误供重试；完全访问与未知风险预设仍需确认，切换会话后必须重新选择权限。命令适配器使用已测 dsh `0.3.0-rc.5` 契约；遇到未知契约直接拒绝，不换参数重试可能已经执行的命令。
 
 ## 首次配置 API Key
 
@@ -418,7 +418,7 @@ dsh plugin --profile tui remove --config.enable-global-virtual-store=false seekt
 pnpm remove --global --config.enable-global-virtual-store=false seektty
 ```
 
-## 可选原生功能（Harness 0.2.0-rc.2）
+## 可选原生功能（Harness 0.3.0-rc.5）
 
 包内的 `optional/` 目录提供 `creator`、`browser-playwright-mcp`、
 `browser-chrome-devtools-mcp`、`browser-stagehand-native`、`computer-cua-mcp`
@@ -429,7 +429,7 @@ Browser 或 Computer 后端；Stagehand 需要自己的受支持模型和密钥�
 浏览器应用的安装与系统权限由对应应用负责。取消操作不能撤销已经完成的系统动作。
 
 使用 WAV 转写前，需要明确安装并启用官方
-`@deepseek-ai/dsh-experimental-voice-input-bundle@0.2.0-rc.2`，然后执行
+`@deepseek-ai/dsh-experimental-voice-input-bundle@0.3.0-rc.5`，然后执行
 `/speech wav`。终端接受 16 kHz 单声道 PCM16 WAV，上限为 4 MiB／120 秒，
 Host 限制更小时遵循更小的限制。模型准备和文字插入都需要确认。转写替换
 原先捕获的输入选区，支持撤销，不会自动发送消息。这个入口只接收 WAV 文件，
@@ -446,14 +446,14 @@ Session 操作和草稿输入活动。这是终端接口，不会自动加载 We
 
 ## 兼容与验证
 
-当前已测 Host 是官方 `0.2.0-rc.2`。[0.2 适配记录](docs/dsh-0.2.0-rc.2-adaptation.md)列明该版本的验证结果。已发布版本的验证证据在下方单独列明。
+源码版的变更和验收范围见 [0.3 适配记录](docs/dsh-0.3.0-rc.5-adaptation.md)。已发布版本的验证结果见 [0.2 适配记录](docs/dsh-0.2.0-rc.2-adaptation.md)。
 
 | 边界 | 版本 |
 | --- | --- |
-| Node.js | `^22.19.0 || >=24` |
-| 声明的最低 Harness Host | `0.2.0-rc.2` |
-| 当前已测 Harness Host | `0.2.0-rc.2` |
-| pnpm 11 布局适配器 | pnpm `11.7.0`；dsh `0.2.0-rc.2`；每次变更单独关闭 GVS |
+| Node.js | `^24.22.3` 或 `>=26.13.1` |
+| 声明的最低 Harness Host | `0.3.0-rc.5` |
+| 当前已测 Harness Host | `0.3.0-rc.5` |
+| pnpm 11 布局适配器 | pnpm `11.7.0`；dsh `0.3.0-rc.5`；每次变更单独关闭 GVS |
 | 最近一次联合验收的 Clarify Release 组合 | dsh `0.1.0-rc.8` + SeekTTY `1.2.0` + Auxiliary Runtime `0.1.0` + Clarify `0.2.1` |
 | 当前 Release | SeekTTY `1.3.0` + 官方 dsh `0.2.0-rc.2`；原生终端工作流、文件与输入扩展、可选功能组合 |
 

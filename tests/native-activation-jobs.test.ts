@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
-import { SessionId, SessionSeq, SessionStore } from '@deepseek-ai/dsh-session'
-import { LlmAttemptId } from '@deepseek-ai/dsh-llm/brand'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { LlmAttemptId } from '@deepseek-ai/dsh-llm'
+import { nativeSessions } from './helpers/native-session.ts'
 import { expect, it } from 'vitest'
 import { NativeTerminalApi } from '../src/host/api-compat.ts'
 import { NativeAssistantStream } from '../src/client/native-assistant-stream.ts'
@@ -8,8 +9,7 @@ import { SessionManager } from '../vendor/client-runtime/client/sessions/manager
 
 it.each([[true, 'baseline'], [false, 'baseline'], [true, 'updated'], [false, 'updated'], [true, 'empty'], [false, 'empty']] as const)('preserves the latest jobs with control-first=%s and %s snapshot', async (controlFirst, mode) => {
   const ctx = new Context()
-  const store = new SessionStore(ctx)
-  const session = store.create(SessionId('review-session'))
+  const session = await nativeSessions(ctx).create(SessionId('review-session'))
   const gate = Promise.withResolvers<void>()
   const jobs = [{ id: 'running-build', kind: 'bash', label: 'build', status: 'running', startedAt: 1 }]
   const latestJobs = mode === 'empty' ? [] : [{ ...jobs[0]!, id: 'new-build' }]

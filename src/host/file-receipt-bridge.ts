@@ -1,13 +1,14 @@
-/** Exact dsh 0.2.0-rc.2 file receipt ports over the existing native Gateway.
+/** Exact dsh 0.3.0-rc.5 file receipt ports over the existing native Gateway.
  * FileAttachmentController already consumes these Native Remote signatures.
  * No upload route, receipt store, credential, retry or Host cleanup API is added.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { terminalPeer } from './terminal-peer.ts'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { TYPERT_REMOTE as UPLOAD } from '@deepseek-ai/dsh-client-file-upload/remote'
-import { TYPERT_REMOTE as SESSION } from '@deepseek-ai/dsh-api-session-controller/remote'
+import { TYPERT_REMOTE as REFERENCES } from '@deepseek-ai/dsh-file-reference/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FileAttachmentRemote } from '../client/file-attachments.ts'
 import { RemoteOperationScope } from '../client/remote-operation.ts'
@@ -26,7 +27,7 @@ export interface FileReceiptPort {
   gate(method: 'upload' | 'references'): { readonly available: boolean; readonly reason?: string }
 }
 const upload = UPLOAD.descriptors.find(row => row.id === '@deepseek-ai/dsh-client-file-upload#fileUploads/upload')!
-const references = SESSION.descriptors.find(row => row.id === '@deepseek-ai/dsh-api-session-controller#fileReferences/list')!
+const references = REFERENCES.descriptors.find(row => row.id === '@deepseek-ai/dsh-file-reference#fileReferences/list')!
 
 function contract(descriptor: InvocationDescriptor): string {
   const codec = (value: InvocationDescriptor['result']) => value.mode === 'strict'
@@ -55,7 +56,7 @@ export function createFileReceiptPort(ctx: Context, target: FileReceiptScope,
     const expected = method === 'upload' ? upload : references
     try {
       const descriptor = ctx.get('typert')?.local.get(`${expected.namespace}/${expected.method}`)
-      if (descriptor === undefined || contract(descriptor) !== contract(expected)) return { available: false, reason: 'Published file receipt descriptor is absent or incompatible (tested dsh 0.2.0-rc.2)' }
+      if (descriptor === undefined || contract(descriptor) !== contract(expected)) return { available: false, reason: 'Published file receipt descriptor is absent or incompatible (tested dsh 0.3.0-rc.5)' }
       const receiver: unknown = ctx.get(expected.service as never)
       if (receiver === undefined || receiver === null || typeof Reflect.get(Object(receiver), expected.implementation ?? expected.method) !== 'function'
         || typeof ctx.get('typertGateway')?.invoke !== 'function') return { available: false, reason: 'Native file receipt service/Gateway is not mounted' }
@@ -79,7 +80,7 @@ export function createFileReceiptPort(ctx: Context, target: FileReceiptScope,
       dispatched = true
       let value: unknown
       try {
-        value = await ctx.typertGateway.invoke({ namespace: descriptor.namespace, method: descriptor.method, args: wire, signal: inner })
+        value = await ctx.typertGateway.invoke({ peer: terminalPeer(ctx), namespace: descriptor.namespace, method: descriptor.method, args: wire, signal: inner })
       } catch (error) {
         refused = remoteErrorOf(error) !== undefined
         throw error
