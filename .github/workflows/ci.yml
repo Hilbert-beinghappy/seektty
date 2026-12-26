@@ -115,7 +115,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Launcher and package contract tests
-        run: pnpm exec vitest run tests/launcher.test.ts tests/package-contract.test.ts
+        run: pnpm exec vitest run tests/launcher.test.ts tests/package-contract.test.ts tests/gvs-preload.test.js
 
       - name: Build
         run: pnpm run build
