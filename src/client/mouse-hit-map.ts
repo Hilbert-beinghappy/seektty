@@ -15,7 +15,7 @@ export type HitRole = 'text' | 'scrollbar' | 'button' | 'option' | 'input' | 'li
 export type HitActivationPolicy = 'none' | 'select' | 'direct' | 'arm' | 'enter-only' | 'drag'
 export type HitHoverPolicy = 'none' | 'highlight'
 
-export type AgentTreeMouseCommand = 'bar' | 'row' | 'chevron' | 'footer-open' | 'footer-close'
+export type AgentTreeMouseCommand = 'bar' | 'row' | 'chevron' | 'footer-open' | 'footer-close' | 'footer-pending'
 
 export type MouseAction =
   | { readonly kind: 'focus'; readonly targetId: string }
