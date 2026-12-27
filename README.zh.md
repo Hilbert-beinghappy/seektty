@@ -100,8 +100,11 @@ deepseek --resume
 deepseek --resume <sessionId>
 deepseek --profile team-tui
 deepseek --version
+deepseek --check-dsh
 deepseek --update
 ```
+
+安装插件前，可以单独运行 `deepseek --check-dsh`。启动器会通过 `DSH_BIN` 或 `PATH` 找到 dsh，运行 `dsh --version`，核对它与当前启动器所在 SeekTTY 包锁定的依赖版本是否一致。即使 dsh 高于最低运行版本，安装也可能因版本不一致而失败。退出码 `0` 表示一致，`1` 表示不一致，`2` 表示版本无法识别或参数有误。检查会跳过更新和 Profile 初始化，不检查 `SEEKTTY_SPEC` 另行指定的包，也不验证 Profile 能否启动。
 
 `deepseek --update` 采用 SeekTTY 自更新优先策略：先检查 SeekTTY，再检查 dsh；每轮最多安装一个兼容组件，绝不自动安装未测试的 gap 或未来 Host。`DSH_BIN`、本地安装和 `SEEKTTY_SPEC` 覆盖不会被改写，更新失败也不会阻止启动。设置 `SEEKTTY_UPDATE=check` 可改为会话后提示，设置 `SEEKTTY_UPDATE=0` 可关闭检查。
 

@@ -130,6 +130,16 @@ function assertPackedLauncher() {
   const versionOutput = `${version.stdout}${version.stderr}`
   assert(version.status === 0 && versionOutput.includes('seektty'), `packed deepseek --version 失败：\n${versionOutput}`)
 
+  const check = spawnSync(launcher, ['--check-dsh'], {
+    env: { ...launcherEnvironment, SEEKTTY_UPDATE: 'auto' },
+    encoding: 'utf8',
+    timeout: 15000,
+  })
+  if (check.error) throw check.error
+  assert(check.status === 0 && check.stdout.includes(stock.version) && check.stdout.includes('seektty@'),
+    `packed deepseek --check-dsh 失败：\n${check.stdout}${check.stderr}`)
+  assert(!existsSync(join(launcherHome, 'profiles')), '版本检查不得初始化 Profile')
+
   const launch = spawnSync(launcher, [], {
     env: launcherEnvironment,
     encoding: 'utf8',

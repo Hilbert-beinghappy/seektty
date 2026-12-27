@@ -72,6 +72,12 @@ export function isUpdateRequest(args: readonly string[]): boolean {
   return args.includes('--update')
 }
 
+function isDshCheck(args: readonly string[]): boolean {
+  const index = args.indexOf('--check-dsh')
+  const separator = args.indexOf('--')
+  return index !== -1 && (separator === -1 || index < separator)
+}
+
 /** How the launcher follows the npm `latest` dist-tags for official dsh and SeekTTY. */
 export type UpdateMode = 'auto' | 'check' | 'off'
 
@@ -195,7 +201,7 @@ export const DSH_SPAWN_OPTIONS = { stdio: 'inherit' as const, windowsHide: true 
 /**
  * Env for `dsh --version`. Keep a normal subprocess environment so wrappers
  * that need HOME or NODE_OPTIONS still work. SeekTTY omits the caller's
- * explicit DSH_HOME; DSH_BIN is pinned and is not probed.
+ * explicit DSH_HOME. Only the explicit --check-dsh command probes DSH_BIN.
  */
 export function dshVersionProbeEnv(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env = { ...process.env, ...environment }
@@ -211,8 +217,8 @@ export const internals: {
     options: typeof DSH_SPAWN_OPTIONS & { env?: NodeJS.ProcessEnv },
   ) => { error?: Error | null; signal: NodeJS.Signals | null; status: number | null }
   /**
-   * Read the installed Host version from PATH `dsh --version`.
-   * DSH_BIN is pinned and is not probed. SeekTTY only captures the command's
+   * Read the installed Host version from `dsh --version`.
+   * Automatic updates skip DSH_BIN. SeekTTY only captures the command's
    * version output; it does not inspect Profile or Session files itself.
    */
   readInstalledDshVersion: (command: string, environment: NodeJS.ProcessEnv) => string | undefined
@@ -278,6 +284,46 @@ export function run(command: string, args: readonly string[]): number {
   return result.status ?? 1
 }
 
+// Compare only this distribution's exact dsh peers. A Profile or SEEKTTY_SPEC
+// may refer to another release, and a matching CLI alone cannot prove boot.
+function checkDsh(
+  args: readonly string[],
+  environment: NodeJS.ProcessEnv,
+  write: (chunk: string) => void,
+  writeError: (chunk: string) => void,
+): number {
+  const english = launcherPrefersEnglish(environment)
+  if (args.length !== 1) {
+    writeError(launcherCopy('请单独运行 deepseek --check-dsh\n', 'Run deepseek --check-dsh on its own.\n', english))
+    return 2
+  }
+  const expected = DSH_COMPATIBILITY.tested
+  const spec = `${PACKAGE_NAME}@${PACKAGE_VERSION}`
+  const actual = internals.readInstalledDshVersion(environment.DSH_BIN?.trim() || 'dsh', environment)
+  if (actual === undefined) {
+    writeError(launcherCopy(
+      `无法从 dsh --version 识别版本。请检查 PATH 或 DSH_BIN。${spec} 的安装依赖要求 dsh ${expected}。\n`,
+      `Cannot determine the version from dsh --version. Check PATH or DSH_BIN. ${spec} pins dsh peers to ${expected}.\n`,
+      english,
+    ))
+    return 2
+  }
+  if (actual !== expected) {
+    writeError(launcherCopy(
+      `当前 dsh ${actual} 与 ${spec} 的安装依赖不匹配。请用 DSH_BIN 指向单独安装的 dsh ${expected}。\n`,
+      `dsh ${actual} does not match the peers of ${spec}. Point DSH_BIN to a separate dsh ${expected} installation.\n`,
+      english,
+    ))
+    return 1
+  }
+  write(launcherCopy(
+    `dsh ${actual} 与 ${spec} 的安装依赖版本一致。未检查 Profile。\n`,
+    `dsh ${actual} matches the peer versions of ${spec}. Profile not checked.\n`,
+    english,
+  ))
+  return 0
+}
+
 export function launch(
   args: readonly string[],
   environment: NodeJS.ProcessEnv = process.env,
@@ -285,12 +331,18 @@ export function launch(
   write: (chunk: string) => void = chunk => { process.stdout.write(chunk) },
   writeError: (chunk: string) => void = chunk => { process.stderr.write(chunk) },
 ): number {
+  if (isDshCheck(args)) return checkDsh(args, environment, write, writeError)
   if (isVersionRequest(args)) {
+    const english = launcherPrefersEnglish(environment)
     write(versionMessage({
       name: PACKAGE_NAME,
       version: PACKAGE_VERSION,
       compatibility: DSH_COMPATIBILITY,
-    }, launcherPrefersEnglish(environment)))
+    }, english) + launcherCopy(
+      `以上为最低运行版本。安装依赖锁定 dsh ${DSH_COMPATIBILITY.tested}。可运行 deepseek --check-dsh 核对版本。\n`,
+      `The minimum above applies at runtime. Installation pins dsh peers to ${DSH_COMPATIBILITY.tested}. Run deepseek --check-dsh to compare.\n`,
+      english,
+    ))
     return 0
   }
   const { profile, inner } = launcherArgs(args, environment)
@@ -418,7 +470,7 @@ export async function maybeAutoUpdate(
   scan: typeof scanLatestVersions = scanLatestVersions,
 ): Promise<void> {
   if (updateMode(environment) !== 'auto') return
-  if (isVersionRequest(args) || isUpdateRequest(args)) return
+  if (isDshCheck(args) || isVersionRequest(args) || isUpdateRequest(args)) return
   try {
     const english = launcherPrefersEnglish(environment)
     const { profile } = launcherArgs(args, environment)
@@ -467,7 +519,9 @@ function directInvocation(): boolean {
 if (directInvocation()) {
   const args = process.argv.slice(2)
   try {
-    if (isUpdateRequest(args)) {
+    if (isDshCheck(args)) {
+      process.exitCode = launch(args)
+    } else if (isUpdateRequest(args)) {
       process.exitCode = await runUpdate(args)
     } else {
       await maybeAutoUpdate(args)
