@@ -2,6 +2,7 @@
 
 import { visibleWidth, type OverlayOptions } from '@mariozechner/pi-tui'
 import { chmodSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { TERMINAL_CONTRACT_TARGET } from '../dsh-compat.ts'
 import {
   LOCALE_SETTINGS_NAMESPACE,
@@ -240,6 +241,21 @@ function permissionLabel(option: TuiPermissionOption): string {
     case 'danger-full-access': return ui('完全访问', 'Full access')
     default: return option.label
   }
+}
+
+type QueueOccurrence = ConversationSnapshot['queue'][number]
+interface QueueIntent {
+  readonly sessionId: SessionId
+  readonly turn: number | undefined
+  readonly rows: readonly QueueOccurrence[]
+}
+
+// A history window may not include turn/start. Consult only the timeline tail.
+function queueTurn(snapshot: ConversationSnapshot | undefined): number | undefined {
+  const timeline = snapshot?.chat?.timeline
+  const last = timeline?.turnOrder.at(-1)
+  if (last !== undefined && timeline?.turns.get(last)?.status === 'open') return last
+  return snapshot?.partial?.turn
 }
 
 function queuePlacementLabel(
@@ -496,6 +512,9 @@ function credentialWriteFailure(ref: string): string {
 
 /** TUI-local actions. Every durable operation delegates to HarnessTuiCapabilities. */
 export class TuiActions {
+  // Keep the exact occurrences the user saw, including across a live list refresh.
+  // Queue contents never enter serialized context targets.
+  private readonly queueIntents = new WeakMap<OverlayChoice | ContextTarget, QueueIntent>()
   private recordedViewer?: ArtifactViewController
   private readonly handledInteractions = new Set<string>()
   private interactionChain: Promise<void> = Promise.resolve()
@@ -637,7 +656,17 @@ export class TuiActions {
     if (target.kind === 'fetch-title' && this.host.transcript.fetchTitleTarget(target.targetKey) === undefined) return undefined
     if (target.kind === 'session' && this.capabilities.sessionTarget(idOf(target.sessionId)) === undefined) return undefined
     if (target.kind === 'workspace' && !this.capabilities.listWorkspaces().some(candidate => candidate.workspaceId === target.workspaceId)) return undefined
-    if (target.kind === 'queue-item' && !this.capabilities.active()?.session.getSnapshot().queue.some(candidate => candidate.id === target.itemId)) return undefined
+    if (target.kind === 'queue-item') {
+      const intent = this.queueIntents.get(target)
+      const row = intent?.rows[0]
+      if (!intent || !row || this.queueGuard(intent, row, false) !== undefined) return undefined
+      const menu = contextActionMenu(target)
+      if (!menu) return undefined
+      return {
+        ...menu,
+        nodes: menu.nodes.map(node => node.kind === 'action' ? { ...node, ...this.queueActionDetails(node.id, row) } : node),
+      }
+    }
     if (target.kind === 'job' && !this.capabilities.jobs().some(candidate => candidate.id === target.jobId)) return undefined
     return contextActionMenu(target, {
       ...(target.kind === 'session' ? { sessionExtensions: this.capabilities.managementBridge?.()?.terminalExtensions?.sessionActions({
@@ -769,7 +798,7 @@ export class TuiActions {
       return
     }
     if (target.kind === 'queue-item') {
-      await this.queueItemAction(overlays, target.itemId, actionId)
+      await this.queueItemAction(overlays, this.queueIntents.get(target), actionId)
       return
     }
     if (target.kind === 'plugin') {
@@ -2639,119 +2668,206 @@ The directory, user files, and all session logs are kept; sessions become ungrou
   }
 
   private async queue(): Promise<void> {
+    const sessionId = this.capabilities.active()?.sessionId
     await this.host.overlays.navigate(async (nav) => {
-      let onList = true
-      const onSelect = async (selected: OverlayChoice): Promise<void> => {
-        if (selected.id === '__empty__') return
-        onList = false
-        try {
-          await this.queueChoice(nav, selected.id)
-        } finally {
-          onList = true
-        }
+      let displayed: ConversationSnapshot | undefined
+      const read = (): SelectOverlayRequest => {
+        displayed = this.capabilities.active()?.session.getSnapshot()
+        return this.queueListRequest(sessionId, displayed)
       }
       const paint = (): void => {
-        if (!onList) return
-        nav.updateChoices(this.queueListRequest().choices)
+        const current = this.capabilities.active()?.session.getSnapshot()
+        // Unchanged lists must not invalidate an open menu. A context editor can
+        // own the top page, so only refresh a page that provides its own reader.
+        if (displayed?.sessionId === current?.sessionId && displayed?.queue === current?.queue
+          && displayed?.running === current?.running && displayed?.removed === current?.removed
+          && queueTurn(displayed) === queueTurn(current)) return
+        void this.host.overlays.refreshContextPrompts(nav)
       }
       const timer = setInterval(paint, 1_000)
       timer.unref()
       try {
-        await nav.selectPage(this.queueListRequest(), onSelect)
+        await nav.selectPage({
+          ...read(),
+          refreshChoices: async () => ({ choices: read().choices }),
+        }, selected => this.queueChoice(nav, selected))
       } finally {
         clearInterval(timer)
       }
     })
   }
 
-  private queueListRequest(): SelectOverlayRequest {
-    const rows = this.capabilities.active()?.session.getSnapshot().queue ?? []
+  private queueListRequest(sessionId: SessionId | undefined, snapshot: ConversationSnapshot | undefined): SelectOverlayRequest {
+    if (snapshot?.sessionId !== sessionId || snapshot?.removed) {
+      return {
+        title: ui('输入队列', 'Input queue'),
+        choices: [{ id: '__empty__', label: ui('队列已关闭', 'Queue closed'), disabledReason: this.queueWarning('session') }],
+      }
+    }
+    const rows = snapshot?.queue ?? []
     const queued = rows.filter(row => row.placement === 'queued')
+    const turn = queueTurn(snapshot)
+    const bind = (choice: OverlayChoice, targets: readonly QueueOccurrence[]): OverlayChoice => {
+      if (snapshot !== undefined) {
+        const intent = { sessionId: snapshot.sessionId, turn, rows: targets }
+        this.queueIntents.set(choice, intent)
+        if (choice.contextTarget !== undefined) this.queueIntents.set(choice.contextTarget, intent)
+      }
+      return choice
+    }
     return {
       title: ui('输入队列', "Input queue"),
       detail: ui('查看、编辑或提前处理排队消息 · 打开期间自动刷新', "View, edit, or promote queued messages · refreshes while open"),
       choices: rows.length === 0
         ? [{ id: '__empty__', label: ui('当前队列为空', "The queue is empty"), disabledReason: ui('等待新的排队消息，或 Esc 关闭', "Waiting for a queued message, or Esc to close") }]
-        : queueListChoiceOrder(rows.map(row => row.id), queued.length).map((id) => {
+        : queueListChoiceOrder(rows.map(row => `queue:${row.id}`), queued.length).map((id, index) => {
           if (id === '__all_steer__') {
-            return {
+            return bind({
               id,
               label: ui('整队引导', "Steer entire queue"),
-              description: ui(`按当前顺序处理 ${queued.length} 条排队消息`, `Process ${queued.length} queued message(s) in the current order`),
-            }
+              description: ui(`按顺序引导 ${queued.length} 条消息，不中断当前轮次`, `Steer ${queued.length} messages in order without stopping the current turn`),
+              ...(snapshot?.running === false ? { disabledReason: ui('当前没有运行中的轮次', 'No turn is running') } : {}),
+            }, queued)
           }
           if (id === '__clear__') {
-            return {
+            return bind({
               id,
               label: ui('清空全部', "Clear all"),
               description: ui('删除所有排队消息，不影响当前轮次', "Remove every queued message; the current turn is unchanged"),
-            }
+            }, queued)
           }
-          const row = rows.find(candidate => candidate.id === id)
+          const row = rows[index]
           if (row === undefined) return { id, label: id }
-          return {
-            id: row.id,
+          return bind({
+            id,
             label: row.preview === '' ? ui('(空消息)', "(empty message)") : row.preview,
             description: queuePlacementLabel(row.placement),
             contextTarget: { kind: 'queue-item' as const, itemId: row.id },
             ...(row.placement === 'queued' ? {} : { disabledReason: ui('当前状态不接受队列修改', "The queue cannot be changed in the current state") }),
-          }
+          }, [row])
         }),
-      refreshChoices: async () => ({ choices: this.queueListRequest().choices }),
       searchable: rows.length > 8,
       options: { width: '95%', maxHeight: '90%', anchor: 'bottom-center', margin: 1 },
     }
   }
 
-  private async queueChoice(nav: OverlayNavigation, id: string): Promise<void> {
-    const rows = this.capabilities.active()?.session.getSnapshot().queue ?? []
-    const queued = rows.filter(row => row.placement === 'queued')
-    if (id === '__all_steer__') {
-      for (const row of queued) await this.capabilities.updateQueue(row.id, { kind: 'steer' })
-      this.host.notice(ui('已请求整队引导', "Requested steering for the full queue"), 'success')
-      return
+  private queueActionDetails(id: string, row: QueueOccurrence): Pick<OverlayChoice, 'description' | 'disabledReason'> {
+    if (id === 'steer') {
+      return this.capabilities.active()?.session.getSnapshot().running === false
+        ? { disabledReason: ui('当前没有运行中的轮次', 'No turn is running') }
+        : { description: ui('请求并入当前轮次，不中断生成', 'Guide the current turn without stopping generation') }
     }
-    if (id === '__clear__') {
+    if (id === 'edit' && row.text === null) {
+      return { disabledReason: ui('含非文本内容，无法文本编辑', 'Contains non-text content and cannot be edited as text') }
+    }
+    return {}
+  }
+
+  private queueGuard(intent: QueueIntent, expected: QueueOccurrence, steer: boolean): 'session' | 'changed' | 'ended' | undefined {
+    const active = this.capabilities.active()
+    if (!active || active.sessionId !== intent.sessionId) return 'session'
+    const snapshot = active.session.getSnapshot()
+    if (snapshot.removed) return 'session'
+    const current = snapshot.queue.find(row => row.id === expected.id)
+    if (current?.placement !== 'queued' || current.messageId !== expected.messageId
+      || current.text !== expected.text || current.preview !== expected.preview) return 'changed'
+    // The Host projects all images as "[image]" and omits editable text for mixed content.
+    if (expected.text === null && !isDeepStrictEqual(current.content, expected.content)) return 'changed'
+    if (steer && (snapshot.running === false || (intent.turn !== undefined && intent.turn !== queueTurn(snapshot)))) return 'ended'
+    return undefined
+  }
+
+  private queueWarning(reason: 'session' | 'changed' | 'ended'): string {
+    switch (reason) {
+      case 'session': return ui('会话已切换或关闭，请重新打开队列', 'The Session changed or closed. Reopen the queue.')
+      case 'changed': return ui('该消息已更改或不再排队，请重新选择', 'This message changed or left the queue. Select it again.')
+      case 'ended': return ui('原轮次已结束或更换，已停止后续引导', 'The original turn ended or changed. No further steering requests will be sent.')
+    }
+  }
+
+  private async queueBatch(nav: OverlayNavigation, intent: QueueIntent, kind: 'remove' | 'steer'): Promise<void> {
+    const { sessionId, rows } = intent
+    if (kind === 'remove') {
       const confirmed = await nav.confirm(
         ui('清空输入队列？', "Clear the input queue?"),
-        ui('将删除全部排队消息；正在处理的轮次不受影响。', "Every queued message will be removed; the in-flight turn is unchanged."),
+        ui(`只删除选中时的 ${rows.length} 条排队消息。新消息和当前轮次不受影响。`, `Remove only the ${rows.length} queued messages shown. New arrivals and the current turn are unaffected.`),
         ui('清空全部', "Clear all"),
       )
       if (!confirmed) return
-      for (const row of queued) await this.capabilities.updateQueue(row.id, { kind: 'remove' })
-      this.host.notice(ui('已清空输入队列', "Input queue cleared"), 'success')
+    }
+    let accepted = 0
+    let skipped = 0
+    let unconfirmed = 0
+    let reason = ''
+    for (const row of rows) {
+      if (nav.signal.aborted) { reason = ui('已取消', 'Cancelled'); break }
+      const guard = this.queueGuard(intent, row, kind === 'steer')
+      if (guard === 'changed') { skipped++; continue }
+      if (guard !== undefined) { reason = this.queueWarning(guard); break }
+      try {
+        await this.capabilities.updateQueue(row.id, { kind }, sessionId)
+        accepted++
+      } catch (error) {
+        // A transport error may follow a successful Host mutation. Never replay.
+        unconfirmed++
+        reason = capabilityError(error)
+        break
+      }
+    }
+    const remaining = rows.length - accepted - skipped - unconfirmed
+    const summary = kind === 'steer'
+      ? ui(`已受理引导 ${accepted} 条`, `Accepted steering requests: ${accepted}`)
+      : ui(`已删除 ${accepted} 条`, `Removed ${accepted} messages`)
+    if (accepted === rows.length) {
+      this.host.notice(summary, 'success')
       return
     }
-    const row = rows.find(candidate => candidate.id === id)
-    if (row === undefined || row.placement !== 'queued') return
+    const counts = ui(`跳过 ${skipped} · 未确认 ${unconfirmed} · 未尝试 ${remaining}`, `Skipped ${skipped} · Unconfirmed ${unconfirmed} · Not attempted ${remaining}`)
+    this.host.notice([summary, counts, reason].filter(Boolean).join(' · '), unconfirmed ? 'error' : 'warning')
+  }
+
+  private async queueChoice(nav: OverlayNavigation, choice: OverlayChoice): Promise<void> {
+    const intent = this.queueIntents.get(choice)
+    const row = intent?.rows[0]
+    if (!intent || !row) return
+    if (choice.id === '__all_steer__' || choice.id === '__clear__') {
+      await this.queueBatch(nav, intent, choice.id === '__clear__' ? 'remove' : 'steer')
+      return
+    }
+    const guard = this.queueGuard(intent, row, false)
+    if (guard !== undefined) return this.host.notice(this.queueWarning(guard), 'warning')
     const action = await nav.select({
       title: ui('队列操作', "Queue action"),
       choices: [
-        { id: 'steer', label: ui('转为引导', "Convert to steering"), description: ui('并入当前轮次', "Merge into current turn") },
-        { id: 'edit', label: ui('编辑', "Edit"), ...(row.text === null ? { disabledReason: ui('含非文本内容，无法文本编辑', "Contains non-text content and cannot be edited as text") } : {}) },
+        { id: 'steer', label: ui('转为引导', 'Convert to steering'), ...this.queueActionDetails('steer', row) },
+        { id: 'edit', label: ui('编辑', 'Edit'), ...this.queueActionDetails('edit', row) },
         { id: 'remove', label: ui('删除', "Delete"), description: ui('从待处理队列移除', "Remove from the pending queue") },
       ],
       searchable: false,
     })
     if (action === undefined) return
-    await this.queueItemAction(nav, row.id, action.id)
+    await this.queueItemAction(nav, intent, action.id)
   }
 
-  private async queueItemAction(overlays: OverlayPrompts, id: string, actionId: string): Promise<void> {
-    const row = this.capabilities.active()?.session.getSnapshot().queue.find(candidate => candidate.id === id)
-    if (row === undefined || row.placement !== 'queued') {
-      throw new Error(ui('该排队消息已不可用，请重新打开菜单', 'This queued message is no longer available; reopen the menu'))
-    }
-    if (actionId === 'steer') await this.capabilities.updateQueue(row.id, { kind: 'steer' })
-    else if (actionId === 'remove') await this.capabilities.updateQueue(row.id, { kind: 'remove' })
+  private async queueItemAction(overlays: OverlayPrompts, intent: QueueIntent | undefined, actionId: string): Promise<void> {
+    const row = intent?.rows[0]
+    if (!intent || !row) return this.host.notice(this.queueWarning('changed'), 'warning')
+    const guard = this.queueGuard(intent, row, actionId === 'steer')
+    if (guard !== undefined) return this.host.notice(this.queueWarning(guard), 'warning')
+    if (actionId === 'steer') await this.capabilities.updateQueue(row.id, { kind: 'steer' }, intent.sessionId)
+    else if (actionId === 'remove') await this.capabilities.updateQueue(row.id, { kind: 'remove' }, intent.sessionId)
     else if (actionId === 'edit' && row.text !== null) {
       const text = await overlays.multilineInput({ title: ui('编辑排队消息', 'Edit queued message'), initialValue: row.text })
       if (text === undefined) return
-      await this.capabilities.updateQueue(row.id, { kind: 'edit', content: [{ type: 'text', text }] })
+      const changed = this.queueGuard(intent, row, false)
+      if (changed !== undefined) return this.host.notice(this.queueWarning(changed), 'warning')
+      await this.capabilities.updateQueue(row.id, { kind: 'edit', content: [{ type: 'text', text }] }, intent.sessionId)
     } else {
       throw new Error(ui('该消息含非文本内容，无法编辑', 'This message contains non-text content and cannot be edited'))
     }
-    this.host.notice(ui('队列操作已提交', "Queue action submitted"), 'success')
+    this.host.notice(actionId === 'steer'
+      ? ui('已受理引导请求，不中断当前轮次', 'Host accepted the steering request without interrupting the current turn.')
+      : ui('队列操作已提交', "Queue action submitted"), 'success')
   }
 
   private async steer(args: string): Promise<void> {

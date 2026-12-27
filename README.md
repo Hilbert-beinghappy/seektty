@@ -172,6 +172,8 @@ See [Compatibility and verification](#compatibility-and-verification) for the ac
 
 SeekTTY reads these catalogs from the active Harness Profile. Unsupported optional capabilities degrade safely while dedicated terminal views continue to evolve.
 
+**Guide a running turn.** Open `/queue`, select a message and choose **Convert to steering** to add instructions without interrupting generation. **Steer entire queue** sends the displayed messages in order. Both steering and clearing skip messages that changed or left the queue, and leave new arrivals alone. If a request cannot be confirmed, the batch stops. Check the queue before trying again. An accepted request means the Host received it. The model may still be processing earlier input.
+
 **Find a waiting agent.** Open `/subagents`. The Agent Tree shows which discovered agents need an approval, an answer, or a plan review, including agents outside the visible rows. With the tree focused, press `F8` or click **Next pending** to cycle through them in discovery order. This reveals the selected branch without switching sessions. Press `Enter` to open the selected conversation. The shortcut disappears when there are no pending requests. SeekTTY only uses requests reported by the Host and does not search branches that have never been loaded.
 
 Permission changes use the native Host command and its execution result. The menu closes on success; failures remain visible in the menu for retry. Full-access and unknown presets still require confirmation, and a session switch invalidates an open permission selection. The command adapter uses the tested dsh `0.3.0-rc.5` contract; unknown contracts are rejected without retrying a possibly executed command.
