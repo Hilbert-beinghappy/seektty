@@ -174,6 +174,7 @@ export interface LayoutContentGeometry {
   readonly height: number
   readonly context: CellRect
   readonly transcript: CellRect
+  readonly jumpToLatest?: CellRect
   readonly agentTree: CellRect & { readonly contentRowOffset: number }
   readonly composer: CellRect
   readonly status: CellRect
@@ -204,7 +205,7 @@ export class BottomAnchoredLayout implements Component {
   constructor(
     private readonly viewportRows: () => number,
     private readonly context: Component,
-    private readonly transcript: Component,
+    private readonly transcript: Component & { jumpToLatestHint?(width: number): string | undefined },
     private readonly composer: Component,
     private readonly status: Component,
     private readonly centerTranscript: () => boolean = () => false,
@@ -282,13 +283,17 @@ export class BottomAnchoredLayout implements Component {
       ? Math.floor(flexibleRows / 2)
       : 0
     const flexibleAfter = flexibleRows - flexibleBefore
+    // Reuse the breathing row so that output cannot move the text being read or selected.
+    const hint = visibleTranscript.length > 0 && width > 0 ? this.transcript.jumpToLatestHint?.(width) : undefined
+    const hintWidth = hint === undefined ? 0 : visibleWidth(hint)
+    const hintCol = Math.max(0, Math.floor((width - hintWidth) / 2))
     const rendered = [
       ...contextRows,
       '',
       ...Array.from({ length: flexibleBefore }, () => ''),
       ...visibleTranscript,
       ...Array.from({ length: flexibleAfter }, () => ''),
-      '',
+      hint === undefined ? '' : ' '.repeat(hintCol) + hint,
       ...agentTreeRows,
       ...composerRows,
       ...statusRows,
@@ -315,6 +320,7 @@ export class BottomAnchoredLayout implements Component {
       height: visible.length,
       context: shift(contextRow, contextRows.length),
       transcript: shift(transcriptRow, visibleTranscript.length),
+      ...(hint === undefined ? {} : { jumpToLatest: { col: hintCol, row: agentTreeRow - 1 - sliceOffset, width: hintWidth, height: 1 } }),
       agentTree: shift(agentTreeRow, agentTreeRows.length),
       composer: shift(composerRow, composerRows.length),
       status: shift(statusRow, statusRows.length),

@@ -131,6 +131,31 @@ it.each([{ reason: 'error' }, { reason: 'aborted' }, { interleaved: true }, { en
     }
   } finally { await f.ctx.fiber.dispose() }
 })
+it('tracks output across split reasoning/answer projections without counting disclosure changes', async () => {
+  const f = fixture({ ended: false })
+  const transcript = new Transcript(() => 3)
+  try {
+    transcript.applyPresentationDefaults('expanded', true, 200, 3, 'standard')
+    transcript.update(f.snapshot)
+    transcript.render(80)
+    expect(transcript.scrollBy(12)).toBe(true)
+    transcript.render(80)
+    transcript.handleInput('/')
+    transcript.cancelSearch()
+    transcript.render(80)
+    expect(transcript.jumpToLatestHint(80)).toBeUndefined()
+    const nodes = f.chat.order.map(key => f.chat.nodes.get(key)).map(node =>
+      node.kind === 'assistant-step' && node.data.step === 2
+        ? { ...node, data: { ...node.data, blocks: [...node.data.blocks, { kind: 'text', text: 'new output' }] } }
+        : node)
+    const chat = chatViewDefinition.create().replace({ nodes, timeline: f.chat.timeline })
+    transcript.update({ ...f.snapshot, chat })
+    transcript.render(80)
+    expect(transcript.jumpToLatestHint(80)).toBeDefined()
+    transcript.followLatest()
+    expect(plain(transcript.render(80))).toContain('new output')
+  } finally { transcript.dispose(); await f.ctx.fiber.dispose() }
+})
 it('absent/unknown mode preserves legacy defaults through the real serialized schema; aliases require no write', () => {
   const roundtrip = new z(JSON.parse(JSON.stringify(Config)))
   const defaults = Object.fromEntries(Object.entries(roundtrip({})).map(([key, value]) => [key, typeof value?.get === 'function' ? value.get() : value]))

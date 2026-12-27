@@ -594,6 +594,18 @@ export async function startTuiSurface(options: TuiStartOptions): Promise<TuiSurf
           hover: 'none',
           action: { kind: 'transcript', command: 'select' },
         })
+        if (slots.jumpToLatest !== undefined) {
+          builder.add({
+            id: 'transcript:jump-latest',
+            rect: slots.jumpToLatest,
+            zIndex: 11,
+            role: 'button',
+            enabled: true,
+            activation: 'direct',
+            hover: 'highlight',
+            action: { kind: 'transcript', command: 'jump-latest' },
+          })
+        }
         for (const region of agentTree.hitRegions(agentTreeSlot, liveBehavior.get().mouseMode)) {
           builder.add(region)
         }
@@ -2100,6 +2112,12 @@ export async function startTuiSurface(options: TuiStartOptions): Promise<TuiSurf
       if (region?.action.kind === 'context-menu') return // A removed menu's last-painted hits are inert.
       if (semantic.button === 'right') {
         void openMouseContextMenu(semantic)
+        return
+      }
+      if (region?.action.kind === 'transcript' && region.action.command === 'jump-latest') {
+        // Like wheel browsing, jumping should preserve the current keyboard focus.
+        clearMouseArm()
+        transcript.followLatest()
         return
       }
       restoreMouseFocus(region)
