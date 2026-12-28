@@ -6,6 +6,8 @@ import type {
 } from '@deepseek-ai/dsh-client-runtime/node-client'
 import { internals, Transcript } from '../src/client/transcript.ts'
 import type { TranscriptImagePayload } from '../src/client/transcript.ts'
+import { BottomAnchoredLayout } from '../src/client/chrome.ts'
+import { setUiLocale } from '../src/client/locale.ts'
 import { terminalMouseDelta } from '../src/client/terminal-session.ts'
 import { background, setBackgroundMode, setRendering, setTerminalCanvasBackground } from '../src/client/theme.ts'
 
@@ -141,6 +143,7 @@ function plain(lines: readonly string[]): string {
 }
 
 afterEach(() => {
+  setUiLocale('zh')
   setBackgroundMode('theme')
   setTerminalCanvasBackground(undefined)
   resetRenderCounters()
@@ -284,6 +287,119 @@ describe('transcript block viewport', () => {
 
     expect(after).toContain('token-7-a')
     expect(after).not.toContain('prepended-')
+  })
+
+  it('offers a jump only for new output below the anchor without moving selection or transcript cells', () => {
+    vi.stubEnv('NO_COLOR', '1')
+    setUiLocale('en')
+    const row = { render: () => ['chrome'], invalidate: () => {} }
+    const transcript = new Transcript(() => 6)
+    const layout = new BottomAnchoredLayout(() => 11, row, transcript, row, row)
+    const history = Array.from({ length: 20 }, (_, index) => assistant(`line-${index}`, `content ${index}`))
+    transcript.update(snapshot(history))
+    layout.render(60)
+    transcript.scrollBy(12)
+    layout.render(60)
+    const before = transcript.hitViewportEdgeAnchor(4, 60, 'older', 'before')
+    const after = transcript.hitViewportEdgeAnchor(8, 60, 'newer', 'after')
+    transcript.applyPointerSelection(before!, after!, 'character')
+    // The scrollbar thumb can move as the estimated total grows.
+    const body = (lines: readonly string[]) => plain(lines.slice(2, 8)).replace(/.$/gmu, '')
+    const initial = body(layout.render(60))
+    const maps = transcript.viewportMaps()
+    const copied = transcript.copySelectionText()
+    expect(copied).not.toBe('')
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+    transcript.update(snapshot([assistant('old', 'older'), ...history]))
+    transcript.cycleToolVisibility()
+    transcript.refreshPresentation()
+    expect(body(layout.render(60))).toEqual(initial)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+
+    transcript.update(snapshot([...history, assistant('new', 'latest reply')]))
+    const rendered = layout.render(60)
+    const hint = '↓ Jump to latest'
+    expect(body(rendered)).toEqual(initial)
+    expect(plain([rendered[8]!])).toEqual(' '.repeat(22) + hint)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toMatchObject({ row: 8, col: 22, width: 16, height: 1 })
+    expect(transcript.isFollowingLatest()).toBe(false)
+    expect(transcript.viewportMaps()).toEqual(maps)
+    expect(transcript.copySelectionText()).toBe(copied)
+
+    setUiLocale('zh')
+    expect(plain(layout.render(60))).toContain('↓ 跳转到最新内容')
+    expect(layout.lastContentGeometry()?.jumpToLatest).toMatchObject({ col: 22, width: 16 })
+    expect(plain([layout.render(7)[8]!]).trim()).toBe('↓')
+    expect(layout.lastContentGeometry()?.jumpToLatest).toMatchObject({ col: 3, width: 1 })
+    transcript.handleInput('\u001B[F')
+    expect(plain(layout.render(60))).toContain('latest reply')
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+    expect(transcript.isFollowingLatest()).toBe(true)
+    transcript.scrollBy(10)
+    layout.render(60)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+    transcript.dispose()
+  })
+
+  it.each(['partial', 'projected'] as const)('tracks in-place %s streams and clears the hint on reaching the tail', kind => {
+    const row = { render: () => ['chrome'], invalidate: () => {} }
+    const transcript = new Transcript(() => 6)
+    transcript.setScrollbarVisibility('hidden')
+    const layout = new BottomAnchoredLayout(() => 11, row, transcript, row, row)
+    const history = [assistant('history', 'existing line\n'.repeat(40))]
+    const update = (text: string) => transcript.update(kind === 'partial'
+      ? { ...snapshot(history), partial: { turn: 2, step: 1, blocks: [{ kind: 'text', text }] } }
+      : snapshot([...history, assistantStep('live', 'running', text)]))
+    update('hello')
+    layout.render(60)
+    transcript.scrollBy(10)
+    update('hello')
+    layout.render(60)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+    update('hello again')
+    layout.render(60)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeDefined()
+    expect(transcript.scrollBy(-100)).toBe(true)
+    expect(plain(layout.render(60))).toContain('hello again')
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+    transcript.scrollBy(10)
+    update('new session pending')
+    layout.render(60)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeDefined()
+    transcript.update(snapshot(history, [], { sessionId: 'other' }))
+    layout.render(60)
+    transcript.scrollBy(10)
+    layout.render(60)
+    expect(layout.lastContentGeometry()?.jumpToLatest).toBeUndefined()
+    transcript.dispose()
+  })
+
+  it('ignores presentation-only changes and keeps the jump out of search and native scrollback', () => {
+    setUiLocale('en')
+    const transcript = new Transcript(() => 6)
+    const history = [assistant('history', 'content\n'.repeat(30))]
+    transcript.update(snapshot([...history, assistantStep('reply', 'running', 'unchanged')]))
+    transcript.render(80)
+    transcript.scrollBy(10)
+    transcript.update(snapshot([...history, assistantStep('reply', 'settled', 'unchanged')]))
+    transcript.render(80)
+    expect(transcript.jumpToLatestHint(80)).toBeUndefined()
+
+    transcript.update(snapshot([...history, assistantStep('reply', 'settled', 'new response')]))
+    transcript.handleInput('/')
+    transcript.handleInput('Jump to latest')
+    expect(plain(transcript.render(80))).toContain('no matches')
+    expect(transcript.jumpToLatestHint(80)).toBeDefined()
+    transcript.cancelSearch()
+    transcript.setNativeMode(true)
+    expect(plain(transcript.render(80))).not.toContain('Jump to latest')
+    expect(transcript.jumpToLatestHint(80)).toBeUndefined()
+    transcript.setNativeMode(false)
+    transcript.render(80)
+    transcript.scrollBy(10)
+    transcript.render(80)
+    expect(transcript.jumpToLatestHint(80)).toBeUndefined()
+    transcript.dispose()
   })
 
   it('resumes following tail growth after scrolling back to the latest page', () => {
@@ -995,6 +1111,15 @@ describe('transcript block viewport', () => {
 
     expect(internals.blocksVisited).toBeLessThanOrEqual(8)
     expect(internals.componentRenders).toBeLessThanOrEqual(4)
+
+    transcript.scrollBy(20)
+    transcript.render(80)
+    for (let index = 0; index < 3; index++) {
+      transcript.cycleToolVisibility()
+      transcript.refreshPresentation()
+      transcript.render(80)
+      expect(transcript.jumpToLatestHint(80)).toBeUndefined()
+    }
     transcript.dispose()
   })
 

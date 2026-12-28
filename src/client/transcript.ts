@@ -1177,10 +1177,14 @@ function deliverablesFingerprint(node: ChatConversationViewNode): readonly strin
   return producedForClosing(location.turn.data.get('deliverables'), node.data.seq)
 }
 
+function nodeSourceToken(node: ChatConversationViewNode): StructuralToken {
+  return structuralToken({ kind: node.kind, data: node.data, deliverables: deliverablesFingerprint(node) })
+}
+
 function nodeFingerprint(
   node: ChatConversationViewNode,
   preferences: TranscriptPreferences,
-  source = structuralToken({ kind: node.kind, data: node.data, deliverables: deliverablesFingerprint(node) }),
+  source = nodeSourceToken(node),
 ): StructuralToken {
   const tool = node.kind === 'tool-call' ? toolChatData(node.data)?.root : undefined
   const toolKey = tool === undefined ? node.key : callKey(tool, node.key) ?? node.key
@@ -1594,6 +1598,8 @@ export class Transcript implements Component, Focusable {
   private scrollOffset = 0
   private viewportAnchor: TranscriptViewportAnchor = { blockKey: '', lineOffset: 0, followLatest: true }
   private viewportState: TranscriptViewportState | undefined
+  private outputTail: { key: string; source: StructuralToken } | undefined
+  private unseenOutput = false
   private renderedLineCount = 0
   private turnAnchors: readonly number[] = []
   private turnCursor: TranscriptCoordinate | undefined
@@ -2000,6 +2006,7 @@ export class Transcript implements Component, Focusable {
       this.clearNativePreparations()
     }
     this.nativeMode = enabled
+    this.unseenOutput = false
     this.viewportAnchor = { blockKey: '', lineOffset: 0, followLatest: true }
     this.scrollOffset = 0
     this.requestRender()
@@ -2050,6 +2057,7 @@ export class Transcript implements Component, Focusable {
 
   /** Follow new transcript output after the user submits from a historical viewport. */
   followLatest(): void {
+    this.unseenOutput = false
     this.turnCursor = undefined
     this.scrollOffset = 0
     this.pendingOlderAnchor = undefined
@@ -2060,6 +2068,14 @@ export class Transcript implements Component, Focusable {
   /** Whether the viewport is pinned to the latest output. */
   isFollowingLatest(): boolean {
     return this.viewportAnchor.followLatest
+  }
+
+  /** Presented in the layout gap, outside copyable and searchable transcript rows. */
+  jumpToLatestHint(width: number): string | undefined {
+    if (this.nativeMode || !this.unseenOutput || this.isFollowingLatest() || !this.viewportState?.hasNewer) return undefined
+    const label = ui('↓ 跳转到最新内容', '↓ Jump to latest')
+    const text = visibleWidth(label) <= width ? label : '↓'
+    return this.hoveredRegionId === 'transcript:jump-latest' ? interaction.hover(text) : color.accent(text)
   }
 
   /** Freeze semantic presentation state without retaining rendered rows. */
@@ -2424,6 +2440,8 @@ export class Transcript implements Component, Focusable {
     this.imageLoader = undefined
     this.snapshot = undefined
     this.emptyMessage = message
+    this.unseenOutput = false
+    this.outputTail = undefined
     this.sessionId = undefined
     this.pendingImages.clear()
     this.imageComponents.clear()
@@ -2469,6 +2487,8 @@ export class Transcript implements Component, Focusable {
     this.snapshot = snapshot
     const sessionId = String(snapshot.sessionId)
     if (sessionId !== this.sessionId) {
+      this.unseenOutput = false
+      this.outputTail = undefined
       this.nativeSourceTokens.clear()
       this.nativeProjection.clear()
       this.resetNativeHistory()
@@ -2613,6 +2633,18 @@ export class Transcript implements Component, Focusable {
         blocks.push(block)
       }
     }
+    // Grouping can split one assistant step into separate reasoning and answer
+    // nodes. Track the original source, independent of disclosure and search.
+    const tail = visibleNodes.findLast(node => node.kind !== 'turn-process')
+    const tailStep = tail?.kind === 'assistant-step' ? assistantStepData(tail.data) : undefined
+    // Settling a step with the same answer does not add output. An interruption
+    // does add a visible status row.
+    let output = tail === undefined ? undefined : {
+      key: tail.key,
+      source: tailStep === undefined
+        ? nodeSourceToken(tail)
+        : structuralToken({ blocks: tailStep.blocks, interrupted: tailStep.status === 'interrupted' }),
+    }
     for (const entry of process.entries) {
       if ('control' in entry) {
         const control = entry.control
@@ -2622,7 +2654,7 @@ export class Transcript implements Component, Focusable {
       }
       const node = entry.node
       const step = assistantStepData(node.data)
-      const sourceToken = structuralToken({ kind: node.kind, data: node.data, deliverables: deliverablesFingerprint(node) })
+      const sourceToken = node === tail && tailStep === undefined && output !== undefined ? output.source : nodeSourceToken(node)
       const fingerprint = nodeFingerprint(node, preferences, sourceToken)
       const reusableProjection = this.nativeProjection.has(node.key)
         && sameStructuralToken(this.nodeCache.get(node.key)?.sourceToken ?? '', fingerprint)
@@ -2668,6 +2700,7 @@ export class Transcript implements Component, Focusable {
     })) {
       const partial = snapshot.partial
       const key = '__partial__'
+      output = { key, source: structuralToken(partial) }
       const thinking = !partial.blocks.some(block => block.kind === 'text' && block.text !== '')
       const hasReasoning = partial.blocks.some(block => block.kind === 'reasoning' && block.text !== '')
       const expanded = reasoningExpanded(preferences, key, thinking)
@@ -2689,8 +2722,14 @@ export class Transcript implements Component, Focusable {
         ])
       }, true)
     }
-    if (preferences.tools !== 'hidden' && !visibleNodes.some(node => node.kind === 'tool-call')) {
-      for (const call of snapshot.runningCalls) {
+    const fallbackCalls = snapshot.runningCalls.length > 0 && !visibleNodes.some(node => node.kind === 'tool-call')
+      ? snapshot.runningCalls : []
+    const lastCall = fallbackCalls.at(-1)
+    if (lastCall !== undefined && snapshot.partial === null) {
+      output = { key: `__running__:${lastCall.callId}`, source: structuralToken(lastCall) }
+    }
+    if (preferences.tools !== 'hidden') {
+      for (const call of fallbackCalls) {
         take(`__running__:${call.callId}`, JSON.stringify({
           call,
           tools: preferences.tools,
@@ -2703,6 +2742,17 @@ export class Transcript implements Component, Focusable {
         }), () => grouped(toolBlockRows(call, preferences, 0, call.callId)), true)
       }
     }
+    // Loading an older page or opening a card is not new output.
+    const hiddenTool = preferences.tools === 'hidden' && snapshot.partial === null
+      && (lastCall !== undefined || tail?.kind === 'tool-call')
+    if (this.nativeMode || this.isFollowingLatest() || !hasVisibleRows) {
+      this.unseenOutput = false
+    } else if (!hiddenTool && !this.unseenOutput && output && this.outputTail) {
+      this.unseenOutput = output.key === this.outputTail.key
+        ? !sameStructuralToken(output.source, this.outputTail.source)
+        : !this.blocks.some(block => block.key === output.key)
+    }
+    this.outputTail = output
     this.emptyState = !hasVisibleRows
     if (this.emptyState) {
       take('__empty__', JSON.stringify({
@@ -3337,6 +3387,7 @@ export class Transcript implements Component, Focusable {
     if (Number.isFinite(totalRows) && !this.emptyState) {
       const rows = this.search === undefined ? totalRows : Math.max(1, totalRows - 1)
       const visible = this.finiteViewportLines(contentWidth, rows)
+      if (!this.viewportState?.hasNewer) this.unseenOutput = false
       const mapped = this.captureViewportMaps(visible.lines, contentWidth, visible.leadingPadding)
       const highlighted = this.search === undefined
         ? mapped.lines
@@ -3686,7 +3737,10 @@ export class Transcript implements Component, Focusable {
         ? { blockKey: '', lineOffset: 0, followLatest: true }
         : { ...moved.coordinate, followLatest: false }
       this.scrollOffset = Math.max(0, this.scrollOffset + delta)
-      if (reachesLatest) this.scrollOffset = 0
+      if (reachesLatest) {
+        this.scrollOffset = 0
+        this.unseenOutput = false
+      }
       this.requestRender()
       return true
     }

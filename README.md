@@ -307,6 +307,7 @@ Undo is local to each input, including search and masked secret fields. It does 
 | --- | --- |
 | F3 or `/mouse toggle` | Toggle full mouse mode and native terminal selection |
 | Mouse wheel / trackpad | Browse the internal transcript without moving composer focus, draft, selection, or cursor |
+| ↓ Jump to latest | In full mode, new output arriving while you browse history shows this button below the transcript. Click it to resume following the conversation, or press End when the transcript has focus. |
 | Ctrl+Shift+C | Copy the active in-app selection |
 | Ctrl+X in a non-secret overlay input | Cut the selection |
 | Backspace / Delete in an editable input | Delete the selection |
