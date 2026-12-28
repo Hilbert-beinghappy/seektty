@@ -8,6 +8,7 @@ import {
   internals,
   launch,
   launcherArgs,
+  maybeAutoUpdate,
   run,
 } from '../src/bin.ts'
 import { PACKAGE_VERSION, defaultPluginSpec } from '../src/dsh-compat.ts'
@@ -42,6 +43,7 @@ function stubChineseLocale(): void {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   internals.spawnSync = defaultSpawnSync
   vi.unstubAllEnvs()
   for (const home of temporaryHomes.splice(0)) rmSync(home, { recursive: true, force: true })
@@ -199,6 +201,81 @@ describe('launcher provisioning', () => {
     expect(execute).not.toHaveBeenCalled()
     expect(chunks.join('')).toContain(`seektty ${PACKAGE_VERSION}`)
     expect(chunks.join('')).toContain('Requires dsh >= 0.3.0-rc.5')
+    expect(chunks.join('')).toContain('pins dsh peers to 0.3.0-rc.5')
+    expect(chunks.join('')).toContain('deepseek --check-dsh')
+  })
+})
+
+describe('explicit dsh compatibility check', () => {
+  function check(version: string | undefined, environment: NodeJS.ProcessEnv = {}, args = ['--check-dsh']) {
+    const read = vi.spyOn(internals, 'readInstalledDshVersion').mockReturnValue(version)
+    const execute = vi.fn(() => 77)
+    const chunks: string[] = []
+    const write = (chunk: string) => { chunks.push(chunk) }
+    const status = launch(args, { LANG: 'en', DSH_HOME: temporaryHome(), ...environment }, execute, write, write)
+    expect(execute).not.toHaveBeenCalled()
+    return { read, status, text: chunks.join('') }
+  }
+
+  it('checks the launcher package against PATH even when the Profile manifest is unreadable', () => {
+    const home = temporaryHome()
+    writeProfile(home, 'tui', {})
+    writeFileSync(join(home, 'profiles', 'tui', 'package.json'), '{')
+    const { status, text, read } = check('0.3.0-rc.5', { DSH_HOME: home })
+    expect(status).toBe(0)
+    expect(read).toHaveBeenCalledExactlyOnceWith('dsh', expect.any(Object))
+    expect(text).toContain(`seektty@${PACKAGE_VERSION}`)
+    expect(text).toContain('0.3.0-rc.5')
+    expect(text).toMatch(/match/i)
+  })
+
+  it.each(['0.2.0-rc.2', '0.3.0-rc.4', '0.3.0-rc.6', '0.4.0-rc.1'])('identifies peer mismatch for %s', version => {
+    const { status, text, read } = check(version, { DSH_BIN: ' custom-dsh ', SEEKTTY_SPEC: 'file:personal.tgz' })
+    expect(status).toBe(1)
+    expect(read).toHaveBeenCalledExactlyOnceWith('custom-dsh', expect.any(Object))
+    expect(text).toContain(version)
+    expect(text).toContain('0.3.0-rc.5')
+    expect(text).toContain('DSH_BIN')
+    expect(text).not.toContain('personal.tgz')
+  })
+
+  it('distinguishes an unavailable Host from an incompatible version in Chinese', () => {
+    const { status, text } = check(undefined, { LANG: 'zh_CN' })
+    expect(status).toBe(2)
+    expect(text).toContain('无法')
+    expect(text).toContain('dsh --version')
+  })
+
+  it('forwards a literal --check-dsh after the argument separator to the Host', () => {
+    const home = temporaryHome()
+    writeProfile(home, 'tui', { seektty: PACKAGE_VERSION })
+    const execute = vi.fn(() => 17)
+    const read = vi.spyOn(internals, 'readInstalledDshVersion').mockReturnValue(undefined)
+    expect(launch(['--', '--check-dsh'], { DSH_HOME: home }, execute)).toBe(17)
+    expect(execute).toHaveBeenCalledExactlyOnceWith('dsh', ['--profile', 'tui', '--', '--check-dsh'])
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['--check-dsh', '--update'],
+    ['--update', '--check-dsh'],
+    ['--check-dsh', '--profile', 'team'],
+    ['--version', '--check-dsh'],
+  ])(
+    'rejects mixed flags starting with %s %s without probing or installing', (...args) => {
+      const { status, read, text } = check(undefined, {}, args)
+      expect(status).toBe(2)
+      expect(text).toContain('deepseek --check-dsh')
+      expect(read).not.toHaveBeenCalled()
+    },
+  )
+
+  it('skips automatic npm queries and update planning', async () => {
+    const scan = vi.fn(async () => ({}))
+    const execute = vi.fn(() => 0)
+    await maybeAutoUpdate(['--check-dsh'], { DSH_HOME: temporaryHome(), SEEKTTY_UPDATE: 'auto' }, execute, vi.fn(), scan)
+    expect(scan).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
   })
 })
 

@@ -100,8 +100,11 @@ deepseek --resume
 deepseek --resume <sessionId>
 deepseek --profile team-tui
 deepseek --version
+deepseek --check-dsh
 deepseek --update
 ```
+
+Run `deepseek --check-dsh` on its own before installing the plugin. The launcher runs `dsh --version` using `DSH_BIN` or `PATH` and compares it with this copy of SeekTTY's exact peer versions. A newer dsh can exceed the runtime minimum and still fail installation. The exit code is `0` for a match, `1` for a mismatch and `2` for an unknown version or invalid arguments. The check skips updates and Profile setup. It does not inspect a different package selected by `SEEKTTY_SPEC` or verify that a Profile can boot.
 
 `deepseek --update` is self-first: it checks SeekTTY before dsh, installs at most one compatible component per run, and never installs an untested gap or future Host. `DSH_BIN`, local installs, and `SEEKTTY_SPEC` overrides are left unchanged. Update failures do not block startup. Set `SEEKTTY_UPDATE=check` for a post-session notice or `SEEKTTY_UPDATE=0` to disable checks.
 
