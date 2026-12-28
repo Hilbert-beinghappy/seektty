@@ -2163,12 +2163,16 @@ export class HarnessTuiCapabilities {
    * Apply one queue action through the current Session face.
    * @param itemId - authoritative queue item identifier.
    * @param action - official Session queue mutation.
+   * @param expectedSessionId - Session owning the selected queue occurrence.
    */
   async updateQueue(
     itemId: ConversationSnapshot['queue'][number]['id'],
     action: Parameters<SessionFace['updateQueue']>[1],
+    expectedSessionId: SessionId,
   ): Promise<void> {
-    const result = await this.requireActive().session.updateQueue(itemId, action)
+    const active = this.requireActive()
+    if (active.sessionId !== expectedSessionId) throw new Error(ui('会话已切换，请重新打开队列', 'The Session changed. Reopen the queue.'))
+    const result = await active.session.updateQueue(itemId, action)
     if (!result.ok) {
       throw new Error(ui(`队列操作失败：${result.error.message}`, `Queue operation failed: ${result.error.message}`))
     }
