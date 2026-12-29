@@ -8,9 +8,9 @@ it('keeps flat V4 errors through snapshot and page and anchors paging at the loa
   const f = sessionV4Fixture()
   const ctx = new Context()
   const follow = vi.fn<SessionController['follow']>(async function* () { yield f.snapshot })
-  const page = vi.fn<SessionController['page']>(async () => f.page)
+  const page = vi.fn<SessionController['events']>(async () => f.page)
   ctx.provide('sessionController')
-  ctx.set('sessionController', { follow, page })
+  ctx.set('sessionController', { follow, events: page })
   const api = new NativeTerminalApi(ctx)
   const signal = new AbortController().signal
   try {
@@ -36,9 +36,9 @@ it('rejects a late cancelled snapshot before updating the pagination cursor', as
       yield { ...f.snapshot, cursor: 90 } satisfies SessionFollowFrame
     } else yield f.snapshot
   }
-  const page = vi.fn<SessionController['page']>(async () => f.page)
+  const page = vi.fn<SessionController['events']>(async () => f.page)
   ctx.provide('sessionController')
-  ctx.set('sessionController', { follow, page })
+  ctx.set('sessionController', { follow, events: page })
   const api = new NativeTerminalApi(ctx)
   try {
     const late = api.readHistory({ sessionId: f.id }, false, cancelled.signal)

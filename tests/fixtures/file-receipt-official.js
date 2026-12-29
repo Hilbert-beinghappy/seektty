@@ -1,4 +1,4 @@
-/** Published rc.5 file services and gateway with inert live Agents and local owner admission.
+/** Published 0.4.0-rc.1 file services and gateway with inert live Agents and local owner admission.
  * Stock node_modules is read-only. The test creates isolated storage and workspace directories.
  */
 import { createRequire } from 'node:module'

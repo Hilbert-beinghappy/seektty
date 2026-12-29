@@ -5,7 +5,7 @@ function fixture() {
   const invoke = vi.fn(async (_request: unknown): Promise<unknown> => ({}))
   const reads: TerminalDomainReads = {
     describeHost: vi.fn(async () => ({})), readHistory: vi.fn(async () => ({})),
-    readModels: vi.fn(async () => ({})), readWorkspaces: vi.fn(async () => ({})),
+    readSearch: vi.fn(async () => ({})), readModels: vi.fn(async () => ({})), readWorkspaces: vi.fn(async () => ({})),
   }
   const signal = new AbortController().signal
   return { invoke, reads, signal,

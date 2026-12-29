@@ -20,7 +20,6 @@
       "@deepseek-ai/dsh-client-ui-deliverables/projection": ["vendor/ui-deliverables/client/projection.js"],
       "@deepseek-ai/dsh-client-ui-goal/projection": ["vendor/ui-goal/client/projection.js"],
       "@deepseek-ai/dsh-client-ui-trajectory/projection": ["vendor/ui-trajectory/client/projection.js"],
-      "@deepseek-ai/dsh-client-ui-workflow-run/projection": ["vendor/ui-workflow-run/client/projection.js"],
       "@deepseek-ai/dsh-typert-registry/node-client": ["vendor/typert-registry/client/index.js"],
       "@deepseek-ai/dsh-typert-registry/client": ["vendor/typert-registry/client/index.js"]
     }

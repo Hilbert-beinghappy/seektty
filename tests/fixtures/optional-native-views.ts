@@ -1,4 +1,4 @@
-/** Synthetic data shaped against npm 0.3.0-rc.5 contracts; no real profiles/history/schedules/messages. */
+/** Synthetic data shaped against npm 0.4.0-rc.1 contracts; no real profiles/history/schedules/messages. */
 import type { OptionalViewScope, OptionalViewSource } from '../../src/client/optional-view-lifetime.ts'
 import type { TeamLeadJournal } from '../../src/client/team-view.ts'
 import type { ScheduleCatalogEntry } from '../../src/client/schedule-view.ts'

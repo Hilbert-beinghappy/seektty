@@ -1,4 +1,4 @@
-/** Read-only board for dsh-agent-team 0.3.0-rc.5. */
+/** Read-only board for dsh-agent-team 0.4.0-rc.1. */
 import { z } from 'zod'
 import type { ArtifactEvent } from './session-artifacts.ts'
 import { artifactJson } from './session-artifacts.ts'

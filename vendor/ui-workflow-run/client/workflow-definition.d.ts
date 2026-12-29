@@ -1,7 +1,8 @@
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-runtime/client';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
-import type { ToolWorkflowAgentStartData } from '@deepseek-ai/dsh-tool-workflow/types';
-import type { WorkflowAgentOutcome, WorkflowStopReason } from '@deepseek-ai/dsh-workflow/types';
+/** Read-only event shapes for historical 0.3.0-rc.5 sessions. */
+type WorkflowAgentOutcome = 'completed' | 'cancelled' | 'failed';
+type WorkflowStopReason = 'completed' | 'cancelled' | 'error';
 /** Status shown for a workflow, phase, or member. */
 export type WorkflowRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 /** Final renderer data for one member. */
@@ -30,7 +31,8 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
         'workflow-run': WorkflowRunChatData;
     }
 }
-interface WorkflowMemberState extends Omit<ToolWorkflowAgentStartData, 'runId'> {
+interface WorkflowMemberState extends Omit<WorkflowRunMemberData, 'status'> {
+    readonly phase?: string;
     readonly outcome?: WorkflowAgentOutcome;
 }
 interface WorkflowState {

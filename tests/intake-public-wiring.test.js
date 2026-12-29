@@ -27,7 +27,7 @@ function fixture() {
     typert: { local: { get: endpoint => { const [namespace, method] = endpoint.split('/'); return namespace === 'account' && methods.includes(method) || endpoint === 'models/catalog' ? { namespace, method, service: namespace === 'account' ? 'accountController' : 'modelController', invocation: { kind: 'direct' } } : undefined } } } }
   const bridge = createNativeIntakePort({ connection: { createPeer: () => ({ id: 'local-fixture' }) }, get: key => services[key], typertGateway: { invoke } })
   const sessionState = observable({ openState: 'open', running: false })
-  const description = observable({ version: '0.3.0-rc.5' })
+  const description = observable({ version: '0.4.0-rc.1' })
   const sessions = observable({ phase: 'ready', current: 'root', ids: ['root'], byId: { root: { id: 'root', cwd: '/fixture' } } })
   const effects = []
   const ctx = { connection: { hostDescription: description }, remote: { $on() {} }, on: () => () => {}, effect: fn => effects.push(fn()),

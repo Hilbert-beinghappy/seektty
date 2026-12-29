@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { expect, it, onTestFinished } from 'vitest'
 
 const preload = '--import=' + pathToFileURL(resolve('src/gvs-preload.ts')).href
-const release = '0.3.0-rc.5'
+const release = '0.4.0-rc.1'
 const platform = 'node-addon-require-builtin-win32-x64-msvc'
 const missing = { addon: 'MODULE_NOT_FOUND', schema: 'ERR_MODULE_NOT_FOUND', remote: 'ERR_MODULE_NOT_FOUND' }
 const resolved = { addon: 'optional', schema: 'protocol', remote: 'protocol' }

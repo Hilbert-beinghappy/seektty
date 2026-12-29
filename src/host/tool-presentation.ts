@@ -1,4 +1,4 @@
-/** Render-intent adapter for the raw event journal in dsh 0.3.0-rc.5. */
+/** Render-intent adapter for the raw event journal in dsh 0.4.0-rc.1. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'

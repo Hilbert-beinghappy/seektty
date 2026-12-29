@@ -19,7 +19,7 @@ import { registerConversationNodes } from '@deepseek-ai/dsh-client-ui-conversati
 import { registerDeliverablesProjection } from '@deepseek-ai/dsh-client-ui-deliverables/projection'
 import { registerGoalProjection } from '@deepseek-ai/dsh-client-ui-goal/projection'
 import { registerTrajectoryProjection } from '@deepseek-ai/dsh-client-ui-trajectory/projection'
-import { registerWorkflowRunProjection } from '@deepseek-ai/dsh-client-ui-workflow-run/projection'
+import { registerWorkflowRunProjection } from '../../vendor/ui-workflow-run/client/projection.js'
 import * as registryPlugin from '@deepseek-ai/dsh-typert-registry/node-client'
 import type { TuiStartOptions } from './index.ts'
 import { HarnessTuiCapabilities } from './capabilities.ts'

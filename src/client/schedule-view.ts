@@ -1,4 +1,4 @@
-/** Human management of Host-owned schedules, tested contract dsh-schedule 0.3.0-rc.5. */
+/** Human management of Host-owned schedules, tested contract dsh-schedule 0.4.0-rc.1. */
 import { z } from 'zod'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { OverlayPrompts } from './overlays.ts'

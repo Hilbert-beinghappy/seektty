@@ -1,4 +1,4 @@
-/** Exact dsh 0.3.0-rc.5 file receipt ports over the existing native Gateway.
+/** Exact dsh 0.4.0-rc.1 file receipt ports over the existing native Gateway.
  * FileAttachmentController already consumes these Native Remote signatures.
  * No upload route, receipt store, credential, retry or Host cleanup API is added.
  */
@@ -56,7 +56,7 @@ export function createFileReceiptPort(ctx: Context, target: FileReceiptScope,
     const expected = method === 'upload' ? upload : references
     try {
       const descriptor = ctx.get('typert')?.local.get(`${expected.namespace}/${expected.method}`)
-      if (descriptor === undefined || contract(descriptor) !== contract(expected)) return { available: false, reason: 'Published file receipt descriptor is absent or incompatible (tested dsh 0.3.0-rc.5)' }
+      if (descriptor === undefined || contract(descriptor) !== contract(expected)) return { available: false, reason: 'Published file receipt descriptor is absent or incompatible (tested dsh 0.4.0-rc.1)' }
       const receiver: unknown = ctx.get(expected.service as never)
       if (receiver === undefined || receiver === null || typeof Reflect.get(Object(receiver), expected.implementation ?? expected.method) !== 'function'
         || typeof ctx.get('typertGateway')?.invoke !== 'function') return { available: false, reason: 'Native file receipt service/Gateway is not mounted' }

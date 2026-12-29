@@ -20,6 +20,14 @@ export function workspaceBrowserFrame(state: WorkspaceBaseline | undefined, fram
     const found = state.items.some(row => row.workspaceId === frame.workspace.workspaceId)
     return { ...state, items: found ? state.items.map(row => row.workspaceId === frame.workspace.workspaceId ? frame.workspace : row) : [...state.items, frame.workspace] }
   }
+  if (frame.type === 'environmentRemoved') {
+    return { ...state, environments: state.environments.filter(row => row.environmentId !== frame.environmentId) }
+  }
+  if (frame.type === 'environment') {
+    const environments = new Map(state.environments.map(row => [row.environmentId, row]))
+    environments.set(frame.environment.environmentId, frame.environment)
+    return { ...state, environments: [...environments.values()] }
+  }
   const byId = new Map(state.items.map(row => [row.workspaceId, row]))
   return { ...state, items: [...frame.workspaceIds.flatMap(id => byId.get(id) ?? []), ...state.items.filter(row => !frame.workspaceIds.includes(row.workspaceId))] }
 }
@@ -40,6 +48,7 @@ export function createSessionManagementPorts(ctx: Context): Pick<TuiManagementBr
   const liveCwd = (id: string) => {
     const session = ctx.get('sessions')?.get(id as never)
     if (session === undefined) return undefined
+    if (ctx.get('workingDirectory')?.host(session) != null) throw new Error('Remote workspace requires a host-aware file view')
     const policy = ctx.get('sandboxPolicy')
     if (policy === undefined) throw new Error('Native Host workspace policy is unavailable')
     return policy.resolve({ session }).workspaceRoot
@@ -57,8 +66,12 @@ export function createSessionManagementPorts(ctx: Context): Pick<TuiManagementBr
     if (lookup === undefined || fs === undefined || files === undefined || gateway === undefined) throw new Error('Native Host file authority is unavailable')
     const readScope = async () => {
       const value = await lookup.resolve(id)
-      if (typeof value !== 'object' || value === null || Reflect.get(value, 'sessionId') !== id || typeof Reflect.get(value, 'workspaceRoot') !== 'string') throw new Error('Native Session file scope is unavailable')
-      return Reflect.get(value, 'workspaceRoot') as string
+      if (typeof value !== 'object' || value === null || Reflect.get(value, 'sessionId') !== id) throw new Error('Native Session file scope is unavailable')
+      const bindings = Reflect.get(value, 'roots')
+      // The terminal exposes one local root. Never reinterpret a remote path as local.
+      if (!Array.isArray(bindings) || bindings.length !== 1 || bindings[0]?.host?.kind !== 'local'
+        || typeof bindings[0].rootDir !== 'string') throw new Error('Expected a single local workspace root')
+      return bindings[0].rootDir as string
     }
     const cwd = await readScope(), currentCwd = liveCwd(id)
     // Resolve inside the Host filesystem execution world. No client realpath or Agent activation.

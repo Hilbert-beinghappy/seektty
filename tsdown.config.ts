@@ -25,7 +25,6 @@ export const aliases = {
   '@deepseek-ai/dsh-client-ui-deliverables/projection': local('vendor/ui-deliverables/client/projection.js'),
   '@deepseek-ai/dsh-client-ui-goal/projection': local('vendor/ui-goal/client/projection.js'),
   '@deepseek-ai/dsh-client-ui-trajectory/projection': local('vendor/ui-trajectory/client/projection.js'),
-  '@deepseek-ai/dsh-client-ui-workflow-run/projection': local('vendor/ui-workflow-run/client/projection.js'),
   '@deepseek-ai/dsh-typert-registry/node-client': local('vendor/typert-registry/client/index.js'),
   '@deepseek-ai/dsh-typert-registry/client': local('vendor/typert-registry/client/index.js'),
   '@deepseek-ai/dsh-tui-protocol': local('src/protocol.ts'),

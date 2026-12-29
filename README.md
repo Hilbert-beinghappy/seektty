@@ -1,4 +1,4 @@
-> **Development checkout** — The current tested Host is official `0.3.0-rc.5`. Build this checkout locally. The published SeekTTY `1.3.0` package still targets `0.2.0-rc.2`. See the [release notes](docs/release-v1.3.0.md) and [verification record](docs/release-v1.3.0-verification.md).
+> **Development checkout** — The current tested Host is official `0.4.0-rc.1`. Build this checkout locally. The published SeekTTY `1.3.0` package still targets `0.2.0-rc.2`. See the [release notes](docs/release-v1.3.0.md) and [verification record](docs/release-v1.3.0-verification.md).
 
 <div align="center">
 
@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/Hilbert-beinghappy/seektty/releases"><img src="https://img.shields.io/badge/Version-1.3.0-orange" alt="Version 1.3.0"></a>
-  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.5-5B5BD6" alt="DeepSeek Harness 0.3.0-rc.5">
+  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.4.0--rc.1-5B5BD6" alt="DeepSeek Harness 0.4.0-rc.1">
   <img src="https://img.shields.io/badge/Node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-339933?logo=nodedotjs&logoColor=white" alt="Node.js ^24.22.3 || >=26.13.1">
   <a href="https://github.com/Hilbert-beinghappy/seektty/actions"><img src="https://github.com/Hilbert-beinghappy/seektty/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow" alt="MIT License"></a>
@@ -47,7 +47,7 @@ For requirements that still need definition, the optional [Clarify Host plugin](
 Use Node.js `^24.22.3` or `>=26.13.1` and pnpm `11.7.0`. Build and install a local SeekTTY package from the repository root.
 
 ```sh
-pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.3.0-rc.5
+pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.4.0-rc.1
 pnpm install --frozen-lockfile
 pnpm run build
 pnpm pack
@@ -179,7 +179,7 @@ SeekTTY reads these catalogs from the active Harness Profile. Unsupported option
 
 **Find a waiting agent.** Open `/subagents`. The Agent Tree shows which discovered agents need an approval, an answer, or a plan review, including agents outside the visible rows. With the tree focused, press `F8` or click **Next pending** to cycle through them in discovery order. This reveals the selected branch without switching sessions. Press `Enter` to open the selected conversation. The shortcut disappears when there are no pending requests. SeekTTY only uses requests reported by the Host and does not search branches that have never been loaded.
 
-Permission changes use the native Host command and its execution result. The menu closes on success; failures remain visible in the menu for retry. Full-access and unknown presets still require confirmation, and a session switch invalidates an open permission selection. The command adapter uses the tested dsh `0.3.0-rc.5` contract; unknown contracts are rejected without retrying a possibly executed command.
+Permission changes use the native Host command and its execution result. The menu closes on success; failures remain visible in the menu for retry. Full-access and unknown presets still require confirmation, and a session switch invalidates an open permission selection. The command adapter uses the tested dsh `0.4.0-rc.1` contract; unknown contracts are rejected without retrying a possibly executed command.
 
 ## First-run API key setup
 
@@ -426,7 +426,7 @@ dsh plugin --profile tui remove --config.enable-global-virtual-store=false seekt
 pnpm remove --global --config.enable-global-virtual-store=false seektty
 ```
 
-## Optional native capabilities (Harness 0.3.0-rc.5)
+## Optional native capabilities (Harness 0.4.0-rc.1)
 
 The package includes explicit companion bundles under `optional/`: `creator`,
 `browser-playwright-mcp`, `browser-chrome-devtools-mcp`, `browser-stagehand-native`,
@@ -438,7 +438,7 @@ Stagehand needs its own supported model/key, and Cua/browser applications own
 installation and OS permissions. Cancellation cannot undo completed OS actions.
 
 For WAV transcription, explicitly install/enable the official
-`@deepseek-ai/dsh-experimental-voice-input-bundle@0.3.0-rc.5`, then run `/speech wav`.
+`@deepseek-ai/dsh-experimental-voice-input-bundle@0.4.0-rc.1`, then run `/speech wav`.
 The terminal accepts 16kHz mono PCM16 WAV up to 4MiB/120s (or smaller Host limits).
 Model preparation and transcript insertion each require confirmation. A transcript
 replaces the captured composer selection and supports undo; it never sends a message
@@ -459,14 +459,14 @@ uses guarded draft insertion and never sends the plugin output automatically.
 
 ## Compatibility and verification
 
-See the [0.3 migration notes](docs/dsh-0.3.0-rc.5-adaptation.md) for this checkout and the [0.2 adaptation record](docs/dsh-0.2.0-rc.2-adaptation.md) for the published release.
+See the [0.4 migration notes](docs/dsh-0.4.0-rc.1-adaptation.md) for this checkout and the [0.2 adaptation record](docs/dsh-0.2.0-rc.2-adaptation.md) for the published release.
 
 | Boundary | Version |
 | --- | --- |
 | Node.js | `^24.22.3` or `>=26.13.1` |
-| Declared minimum Harness Host | `0.3.0-rc.5` |
-| Current tested Harness Host | `0.3.0-rc.5` |
-| pnpm 11 layout adapter | pnpm `11.7.0`; dsh `0.3.0-rc.5`; GVS boot adapter, per-command install default |
+| Declared minimum Harness Host | `0.4.0-rc.1` |
+| Current tested Harness Host | `0.4.0-rc.1` |
+| pnpm 11 layout adapter | pnpm `11.7.0`; dsh `0.4.0-rc.1`; GVS boot adapter, per-command install default |
 | Last jointly accepted Clarify release stack | dsh `0.1.0-rc.8` + SeekTTY `1.2.0` + Auxiliary Runtime `0.1.0` + Clarify `0.2.1` |
 | Current release | SeekTTY `1.3.0` on official dsh `0.2.0-rc.2`; native terminal workflows, file/input extensions, and optional compositions |
 
@@ -474,9 +474,9 @@ Hosts older than the declared minimum are rejected. Newer-than-tested Hosts may 
 
 ### pnpm 11 Global Virtual Store compatibility
 
-When pnpm 11.7.0 places Harness in `store/v11/links`, launch the local build with `deepseek`. On Host `0.3.0-rc.5`, it resolves the platform binding and two generated schema imports from the packages that own them. Existing installations and global pnpm settings are preserved.
+When pnpm 11.7.0 places Harness in `store/v11/links`, launch the local build with `deepseek`. On Host `0.4.0-rc.1`, it resolves the platform binding and two generated schema imports from the packages that own them. Existing installations and global pnpm settings are preserved.
 
-The standalone `dsh --profile tui` command runs before a Profile plugin can supply this fix. For that entry point, keep the per-install flag above. SeekTTY preserves explicit layout options and uses `--config.enable-global-virtual-store=false` for package mutations with no explicit choice. See the [GVS startup and verification guide](docs/dsh-0.3.0-rc.5-adaptation.md#pnpm-11).
+The standalone `dsh --profile tui` command runs before a Profile plugin can supply this fix. For that entry point, keep the per-install flag above. SeekTTY preserves explicit layout options and uses `--config.enable-global-virtual-store=false` for package mutations with no explicit choice. See the [GVS startup and verification guide](docs/dsh-0.4.0-rc.1-adaptation.md#pnpm-11).
 
 The [1.3.0 verification record](docs/release-v1.3.0-verification.md) covers the current package and fresh release checks. The [1.2.6 record](docs/release-v1.2.6-verification.md) and earlier Clarify/Vision-Exp observations remain historical evidence. Automated CI and PTY checks do not replace manual GUI mouse and clipboard acceptance.
 

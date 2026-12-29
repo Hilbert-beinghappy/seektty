@@ -1,4 +1,4 @@
-/** Mount adapters for optional published dsh 0.3.0-rc.5 capabilities; never installs a plugin. */
+/** Mount adapters for optional published dsh 0.4.0-rc.1 capabilities; never installs a plugin. */
 import { randomUUID } from 'node:crypto'
 import { symbols } from '@deepseek-ai/cordis'
 import { z } from 'zod'

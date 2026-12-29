@@ -103,3 +103,19 @@ it('public file context admits confirmed desktop mapping and disables absent or 
   const absent = new TuiActions({}, {})
   expect(absent.contextMenuFor({ kind: 'file', path: '报告.md' }).nodes.find(row => row.id === 'open-external').disabledReason).toContain('not confirmed')
 })
+
+it('invalidates local file access when the live Session switches to a remote execution host', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'seektty-host-switch-'))
+  cleanup.push(() => rm(root, { recursive: true, force: true }))
+  const native = await workspaceFilePublicHost(stock, root)
+  cleanup.push(native.close)
+  const bridge = createSessionManagementPorts(native.ctx).artifacts
+  const signal = new AbortController().signal
+  const id = 'synthetic-host-file-session'
+  await bridge.prepareRoot(id, signal)
+  expect(bridge.gate('read', id).available).toBe(true)
+  vi.spyOn(native.ctx.get('workingDirectory'), 'host').mockReturnValue({ id: 'remote', rootDir: root })
+  expect(bridge.workspaceRoot(id)).toBeUndefined()
+  expect(bridge.gate('read', id).available).toBe(false)
+  await expect(bridge.prepareRoot(id, signal)).rejects.toThrow(/local workspace root|Remote workspace/)
+})

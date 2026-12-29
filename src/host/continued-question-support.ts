@@ -1,4 +1,4 @@
-/** Timed-question mount and live Agent checks for dsh 0.3.0-rc.5. */
+/** Timed-question mount and live Agent checks for dsh 0.4.0-rc.1. */
 import type { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { InvocationDescriptor, PeerScope, TypertCodec, TypertLocalRegistry } from '@deepseek-ai/dsh-typert-protocol'

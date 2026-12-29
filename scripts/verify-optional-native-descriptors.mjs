@@ -1,4 +1,4 @@
-/** Read-only rc.5 npm artifact verification. Requires separately extracted official packages, not installed plugins. */
+/** Read-only 0.4.0-rc.1 npm artifact verification. Requires separately extracted official packages, not installed plugins. */
 import assert from 'node:assert/strict'
 import { readFile, access } from 'node:fs/promises'
 import path from 'node:path'
@@ -9,19 +9,19 @@ import { nativeMcpResourcePort, publishedScheduleMethods } from '../src/host/opt
 import { McpResourceController } from '../src/client/mcp-resource-view.ts'
 import { syntheticSchedules, scopedSource, freshSignal } from '../tests/fixtures/optional-native-views.ts'
 const root = process.argv[2]
-assert.ok(root, 'Pass the isolated directory containing extracted npm rc.5 artifacts')
+assert.ok(root, 'Pass the isolated directory containing extracted npm 0.4.0-rc.1 artifacts')
 const importArtifact = relative => import(pathToFileURL(path.resolve(root, relative)).href)
 const expectedIntegrity = {
-  schedule: 'BdjhQCFThrCk0oeQ8cFC7XtOoVtpq/W/hsfEkzI/PX0lAWTFU8KlGSW/uh5kxRl7EUoWFSVu7rO7IbQT7HzgKA==',
-  'agent-team': 'FvATcpGDGAmXjtFX2ZomoPksMIVsPahK5bcB+w4hJqY5Axnn1p/B5VcwjxeZJ/bOIg4v4Y4H+CSTDXLlYfU7gQ==',
-  'mcp-resources': 'N/Ffq7615sGfqkd3emy7SN5KaGOhPmwOA4VHIc1/P3xV9/vZFg4LNugym5wqee0tIP5XT5gFafcmD+hHtk6Y2w==',
-  subagent: 'zkn5nj9LOmH2GoUQJklVCyZZVWO2D3EuoOE7psLBx0Y3g0csJ6UmMgDDrqZ+j6LrjJ28Bl8beFbyB0n/U6ng6w==',
+  schedule: 'ebz5ORVofyxepYqEnjAGEUP522fZF2+rl0DVRWcgoXXIM5Yk4ATZDlm0AffaCSaq4XQ5BsaBDtagiEFovOZYlg==',
+  'agent-team': 'y5jiL25Da1xCbyolmtytKS2Lorw9z2/cARqVNfbu2iiKxouc2HQzbpzz2ZW6ZxEkmTPXb7zD4l9L5YDOWaxCyQ==',
+  'mcp-resources': 'Hev8XUeXy7pm2KvcDa0TXT9ecjhZobWKZpOydBJAb4aeucbDIl3Q3RZR7frMb/wPfB2+ekPnqUabB5ucmaCzEA==',
+  subagent: 'u++GuqH0h6Q0ChmBpQf0iaRhYh/R5+0SxkDW8+8OAxRdklzILj6qLSPky+xW1xK8Vg8TBj/qo8sXynMayr+f6w==',
 }
 for (const [name, digest] of Object.entries(expectedIntegrity)) {
   assert.equal(createHash('sha512').update(await readFile(path.resolve(root, `${name}.tgz`))).digest('base64'), digest, `${name} official tarball integrity`)
   const metadata = JSON.parse(await readFile(path.resolve(root, `${name}/package/package.json`), 'utf8'))
   assert.equal(metadata.name, `@deepseek-ai/dsh-${name}`)
-  assert.equal(metadata.version, '0.3.0-rc.5')
+  assert.equal(metadata.version, '0.4.0-rc.1')
 }
 const { TYPERT } = await importArtifact('schedule/package/lib/typert.host.js')
 assert.deepEqual(TYPERT.invocations.map(row => `${row.namespace}/${row.method}`).sort(), ['schedule/catalog', 'schedule/create', 'schedule/deleteInactive', 'schedule/deliveryLimits', 'schedule/edit', 'schedule/history', 'schedule/list', 'schedule/run', 'schedule/view'])
@@ -74,7 +74,7 @@ const { PtcToolRegistry } = await load('@deepseek-ai/dsh-tool-registry-ptc')
 const toolRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'))
 const { SystemPrompt } = await import(pathToFileURL(toolRequire.resolve('@deepseek-ai/dsh-system-prompt')).href)
 const { McpResourceRuntime } = await importArtifact('mcp-resources/package/lib/index.js')
-const ctx = new Context(); new SystemPrompt(ctx, { includeHarnessIdentity: false, includeRuntimeContext: false }); const tools = new ToolRuntime(ctx); native.apply(ctx)
+const ctx = new Context(); new SystemPrompt(ctx, SystemPrompt.Config({ includeHarnessIdentity: false, includeRuntimeContext: false })); const tools = new ToolRuntime(ctx); native.apply(ctx)
 const resources = new McpResourceRuntime(ctx)
 let requests = 0
 resources.register('synthetic', { request: async (request, exec) => { requests++; assert.equal(exec.agent.id, 'synthetic-root'); assert.equal(exec.signal.aborted, false); assert.equal(request.method, 'resources/list'); return { resources: [{ uri: 'synthetic://only-resource', name: 'Resource-only server' }] } } })
@@ -108,4 +108,4 @@ await assert.rejects(controller.page('synthetic', 'resources', freshSignal()), /
 assert.equal(requests, 1)
 await scope.dispose()
 await ctx.fiber.dispose()
-console.log('Official rc.5 tarball integrity, Schedule descriptors/codecs, Team and subagent Remote inventory, absent MCP/list Remotes, and shared-resource permission loopback passed')
+console.log('Official 0.4.0-rc.1 tarball integrity, Schedule descriptors/codecs, Team and subagent Remote inventory, absent MCP/list Remotes, and shared-resource permission loopback passed')

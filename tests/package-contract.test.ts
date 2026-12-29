@@ -16,7 +16,7 @@ describe('out-of-tree Bundle contract', () => {
   it('declares the native dsh Bundle patch and exact tested baseline', () => {
     expect(manifest.dsh).toEqual({
       bundle: { patch: './cordis.patch.yml' },
-      compatibility: { minimum: '0.3.0-rc.5', tested: DSH_COMPATIBILITY.tested },
+      compatibility: { minimum: '0.4.0-rc.1', tested: DSH_COMPATIBILITY.tested },
     })
     expect(manifest.bin).toEqual({ deepseek: './lib/bin.js' })
     const launcher = readFileSync(resolve(root, 'src/bin.ts'), 'utf8')
@@ -48,7 +48,7 @@ describe('out-of-tree Bundle contract', () => {
   it('pins the native Remote adapter to the exact tested Host', () => {
     expect(manifest.version).toBe('1.3.0')
     expect(PACKAGE_VERSION).toBe('1.3.0')
-    expect(DSH_COMPATIBILITY.minimum).toBe('0.3.0-rc.5')
+    expect(DSH_COMPATIBILITY.minimum).toBe('0.4.0-rc.1')
     expect(compareDshVersion(DSH_COMPATIBILITY.tested, DSH_COMPATIBILITY.minimum)).toBeGreaterThanOrEqual(0)
     expect(AUTO_PERMITTED_DSH_MINIMUM).toBe(DSH_COMPATIBILITY.minimum)
     expect(AUTO_PERMITTED_DSH_EXACT).toBe(DSH_COMPATIBILITY.tested)
@@ -70,10 +70,10 @@ describe('out-of-tree Bundle contract', () => {
       expect(version, name).toBe(DSH_COMPATIBILITY.tested)
     }
     const hostPeers = {
-      '@deepseek-ai/cordis': '~4.2.1',
-      '@deepseek-ai/cordis-plugin-include': '~1.2.1',
-      '@deepseek-ai/cordis-plugin-loader': '~1.2.1',
-      '@deepseek-ai/schemastery': '~3.20.1',
+      '@deepseek-ai/cordis': '~4.3.0',
+      '@deepseek-ai/cordis-plugin-include': '~1.3.0',
+      '@deepseek-ai/cordis-plugin-loader': '~1.3.0',
+      '@deepseek-ai/schemastery': '~3.21.0',
     }
     for (const [name, version] of Object.entries(hostPeers)) {
       expect(peers[name], name).toBe(version)

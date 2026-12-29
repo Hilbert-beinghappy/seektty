@@ -14,7 +14,7 @@ const cases = [
   ['session.list', {}], ['session.create', {}], ['session.cancel', { sessionId: 's' }],
   ['session.prompt', { sessionId: 's', content: [{ type: 'text', text: 'fixture' }], mode: 'queue' }],
   ['session.rename', { sessionId: 's', title: 'fixture' }], ['session.fork', { sessionId: 's' }],
-  ['session.search', { query: 'fixture' }], ['session.selectModel', { sessionId: 's', provider: 'p', model: 'm' }],
+  ['session.selectModel', { sessionId: 's', provider: 'p', model: 'm' }],
   ['session.attachment', { sessionId: 's', attachment: { attachmentId: 'a', bytes: 8, mediaType: 'image/png', width: 1, height: 1 } }],
   ['session.updateQueue', { sessionId: 's', itemId: 'q', action: { kind: 'remove' } }],
   ['workspace.create', { path: '/fixture' }], ['workspace.rename', { workspaceId: 'w', title: 'fixture' }],
@@ -35,7 +35,7 @@ const cases = [
   ...['pause', 'resume', 'complete', 'clear'].map(method => [`goal.${method}`, { sessionId: 's', ref }]),
 ]
 
-it.each(cases)('%s conforms to the actual installed 0.3.0-rc.5 generated Host descriptor', async (method, payload) => {
+it.each(cases)('%s conforms to the actual installed 0.4.0-rc.1 generated Host descriptor', async (method, payload) => {
   let calls = 0
   const gateway = { async invoke({ namespace, method: nativeMethod, args }) {
     calls++
@@ -51,4 +51,27 @@ it.each(cases)('%s conforms to the actual installed 0.3.0-rc.5 generated Host de
   } }
   await dispatchTerminalRequest(gateway, {}, method, payload, 'fixture-request', new AbortController().signal)
   expect(calls).toBeGreaterThan(0)
+})
+
+it('adapts the official search stream to the bounded terminal search response', async () => {
+  const descriptor = session.invocations.find(d => d.namespace === 'session' && d.method === 'searchStream')
+  expect(descriptor.mode).toBe('stream')
+  const { Context } = await import('@deepseek-ai/cordis')
+  const { NativeTerminalApi } = await import('../src/host/api-compat.ts')
+  const ctx = new Context()
+  const signal = new AbortController().signal
+  ctx.provide('sessionController')
+  ctx.set('sessionController', {
+    async *searchStream(request, currentSignal) {
+      expect(currentSignal).toBe(signal)
+      expect(descriptor.parameters[0].codec.create().parse(request)).toMatchObject({ query: 'fixture' })
+      yield { type: 'matches', items: [{ sessionId: 's', snippet: '文'.repeat(245) }] }
+      yield { type: 'matches', items: [{ sessionId: 't', snippet: 'next' }] }
+      yield { type: 'done', hasMore: true, available: true, complete: true }
+    },
+  })
+  try {
+    const result = await dispatchTerminalRequest({}, new NativeTerminalApi(ctx), 'session.search', { query: 'fixture' }, 'search', signal)
+    expect(result).toEqual({ items: [{ sessionId: 's', snippet: '文'.repeat(240) }, { sessionId: 't', snippet: 'next' }], hasMore: true })
+  } finally { await ctx.fiber.dispose() }
 })

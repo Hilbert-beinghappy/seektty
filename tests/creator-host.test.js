@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { creatorHost } from './fixtures/creator-host.js'
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
-describe.skipIf(!stock)('explicit Creator composition over published rc.5 Host services', () => {
+describe.skipIf(!stock)('explicit Creator composition over published 0.4.0-rc.1 Host services', () => {
   const cleanups = []
   afterEach(async () => { for (const dispose of cleanups.splice(0).reverse()) await dispose() })
   async function fixture() {

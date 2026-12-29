@@ -46,7 +46,7 @@ function fixture() {
   const faceOf = key => { if (!faces.has(key)) faces.set(key, observable(undefined)); return faces.get(key) }
   const session = { getSnapshot: sessionState.getSnapshot, subscribe: sessionState.subscribe, projections: { faceOf } }
   const sessions = observable({ phase: 'ready', ids: ['synthetic-member', 'other'], current: agent.id, byId: { [agent.id]: { id: agent.id, cwd: '/fixture', running: false }, other: { id: 'other', cwd: '/fixture', running: false } } })
-  const description = observable({ version: '0.3.0-rc.5' })
+  const description = observable({ version: '0.4.0-rc.1' })
   const effects = []
   const events = new Map()
   const ctx = { sessions: { list: sessions, binding: () => ({ session }), subagentAddress: () => undefined },
@@ -172,7 +172,7 @@ it('public /questions preserves queued duplicate guards across page close and re
       agentId: f.agent.id, callId: 'synthetic-call', answer: syntheticContinuedAnswer,
     } })
     expect(controller.rows()[0].status).toBe('queued')
-    f.description.set(undefined); f.description.set({ version: '0.3.0-rc.5' })
+    f.description.set(undefined); f.description.set({ version: '0.4.0-rc.1' })
     expect(f.capabilities.continuedQuestions()).toBe(controller)
     await f.actions(scriptedOverlays(['question:synthetic-call', 'answer', undefined])).execute('questions', '')
     expect(f.invoke).toHaveBeenCalledOnce()

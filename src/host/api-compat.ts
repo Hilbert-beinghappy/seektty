@@ -1,4 +1,5 @@
-/** Native dsh 0.3.0-rc.5 controllers behind the terminal's retained view contract. */
+/** Native dsh 0.4.0-rc.1 controllers behind the terminal's retained view contract. */
+import { SESSION_SEARCH_RESULT_LIMIT, SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS, truncateUnicodeCodePoints } from '../../vendor/api-contract/api/session-search.js'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { SessionStore } from '@deepseek-ai/dsh-session-store'
 import { terminalGateway } from './terminal-peer.ts'
@@ -28,7 +29,7 @@ import { NativeInteractions } from './native-interactions.ts'
 import { presentToolEvent } from './tool-presentation.ts'
 import { toolPresenterScope } from './tool-presenter-scope.ts'
 
-/** Preserve the published dsh 0.3.0-rc.5 event, including top-level tool content/isError. */
+/** Preserve the published dsh 0.4.0-rc.1 event, including top-level tool content/isError. */
 export function terminalSessionEvent(event: SessionEvent): SessionEvent {
   return event
 }
@@ -174,7 +175,7 @@ export class NativeTerminalApi extends AbstractApiClient implements TerminalDoma
     const id = address.kind === 'session' ? address.sessionId : address.childSessionId
     if (p.beforeSeq !== undefined) {
       const cursor = this.cursors.get(id) ?? (await this.snapshot(address, signal, p.maxMessages)).cursor
-      const page = await this.ctx.sessionController.page({ address, throughSeq: cursor,
+      const page = await this.ctx.sessionController.events({ address, throughSeq: cursor,
         beforeSeq: p.beforeSeq, ...(p.maxMessages === undefined ? {} : { maxMessages: p.maxMessages }) }, signal)
       return { events: await this.historyEntries(id, page.records, signal), hasMore: page.hasMore }
     }
@@ -184,6 +185,22 @@ export class NativeTerminalApi extends AbstractApiClient implements TerminalDoma
     this.cursors.set(id, page.cursor)
     for (const follow of this.followRequests) follow(address)
     return { events, hasMore: page.hasMore, projections: page.projections, assistantStream: page.assistantStream }
+  }
+
+  async readSearch(payload: Readonly<Record<string, unknown>>, signal: AbortSignal) {
+    const request = z.object({ query: z.string() }).parse(payload)
+    const items: { sessionId: string, snippet: string }[] = []
+    let overflow = false
+    for await (const frame of this.ctx.sessionController.searchStream(request, signal)) {
+      signal.throwIfAborted()
+      if (frame.type === 'done') return { items, hasMore: overflow || frame.hasMore }
+      for (const { sessionId, snippet } of frame.items) {
+        if (items.length === SESSION_SEARCH_RESULT_LIMIT) { overflow = true; break }
+        items.push({ sessionId, snippet: truncateUnicodeCodePoints(snippet, SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS) })
+      }
+    }
+    signal.throwIfAborted()
+    throw new Error('Session search ended without a completion frame')
   }
 
   async readModels(payload: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<unknown> {

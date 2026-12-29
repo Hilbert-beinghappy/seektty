@@ -8,7 +8,7 @@ import { SearchSelectOverlay } from '../src/client/overlays.ts'
 import xterm from '@xterm/headless'
 
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
-describe.skipIf(!stock)('published rc.5 Auto plugin → scoped approval → terminal presentation', () => {
+describe.skipIf(!stock)('published 0.4.0-rc.1 Auto plugin → scoped approval → terminal presentation', () => {
   let host, interactions, frames
   beforeEach(async () => {
     interactions = new NativeInteractions(); frames = []

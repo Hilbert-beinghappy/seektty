@@ -1,4 +1,4 @@
-# Explicit opt-in Creator composition for official dsh 0.3.0-rc.5.
+# Explicit opt-in Creator composition for official dsh 0.4.0-rc.1.
 # The main patch already mounts dsh-cordis-host-runner. Only extend the preset
 # catalog, leaving standard, PTC and the optional marketplace unchanged.
 - insert:
@@ -82,8 +82,6 @@
           - id: delegation
             name: cordis:group
             group: true
-            isolate:
-              workflowEngine: true
             config:
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
@@ -101,12 +99,6 @@
                 config:
                   provider: fork
                   toolName: subagent_fork
-              - id: workflow-ptc
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                config:
-                  provider: spawn
-              - id: tool-workflow
-                name: '@deepseek-ai/dsh-tool-workflow'
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
           - id: tool-todo

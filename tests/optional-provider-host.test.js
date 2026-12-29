@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { optionalProviderHost } from './fixtures/optional-provider-host.js'
 const nodeModules = process.env.SEEKTTY_OPTIONAL_NODE_MODULES
-describe.skipIf(!nodeModules)('published rc.5 optional provider → real MCP and ToolRuntime', () => {
+describe.skipIf(!nodeModules)('published 0.4.0-rc.1 optional provider → real MCP and ToolRuntime', () => {
   const cleanups = []
   afterEach(async () => { for (const dispose of cleanups.splice(0).reverse()) await dispose() })
   async function fixture(kind) {

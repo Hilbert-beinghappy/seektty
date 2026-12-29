@@ -1,4 +1,4 @@
-/** Agent-scoped file receipts and path references: published dsh 0.3.0-rc.5. */
+/** Agent-scoped file receipts and path references: published dsh 0.4.0-rc.1. */
 import { open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { basename } from 'node:path'

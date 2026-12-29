@@ -1,4 +1,4 @@
-/** Terminal presentation plus official dsh 0.3.0-rc.5 streaming Session export. */
+/** Terminal presentation plus official dsh 0.4.0-rc.1 streaming Session export. */
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session'
 import type { SessionLogSnapshot } from '@deepseek-ai/dsh-session-query'

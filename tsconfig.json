@@ -71,9 +71,6 @@
       "@deepseek-ai/dsh-client-ui-trajectory/projection": [
         "vendor/ui-trajectory/client/projection.d.ts"
       ],
-      "@deepseek-ai/dsh-client-ui-workflow-run/projection": [
-        "vendor/ui-workflow-run/client/projection.d.ts"
-      ],
       "@deepseek-ai/dsh-typert-registry/node-client": [
         "vendor/typert-registry/client/index.d.ts"
       ],

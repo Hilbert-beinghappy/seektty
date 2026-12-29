@@ -1,4 +1,4 @@
-/** Canonical WAV intake matched to dsh-experimental-speech-to-text 0.3.0-rc.5 validateWave. */
+/** Canonical WAV intake matched to dsh-experimental-speech-to-text 0.4.0-rc.1 validateWave. */
 import { constants } from 'node:fs'
 import { open, mkdtemp, writeFile, chmod, rm } from 'node:fs/promises'
 import { join } from 'node:path'

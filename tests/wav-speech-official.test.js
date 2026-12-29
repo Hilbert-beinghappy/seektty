@@ -10,7 +10,7 @@ import { wavSpeechCommand, speechProviderDetail } from '../src/client/wav-speech
 import { scopedSource, scriptedOverlays } from './fixtures/optional-native-views.ts'
 
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
-describe.skipIf(!stock)('published dsh 0.3.0-rc.5 speech Gateway → WAV controller → explicit draft insertion', () => {
+describe.skipIf(!stock)('published dsh 0.4.0-rc.1 speech Gateway → WAV controller → explicit draft insertion', () => {
   let host, root, temps, path, scope, port, controller, draft, revision, text
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'seektty-speech-fixture-')); temps = join(root, 'private'); await mkdir(temps)
