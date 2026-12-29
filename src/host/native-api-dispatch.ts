@@ -10,6 +10,7 @@ const goalRef = z.object({ id: z.string(), revision: z.number() })
 export interface TerminalDomainReads {
   describeHost(signal: AbortSignal): Promise<unknown>
   readHistory(payload: Readonly<Record<string, unknown>>, subagent: boolean, signal: AbortSignal): Promise<unknown>
+  readSearch(payload: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<unknown>
   readModels(payload: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<unknown>
   readWorkspaces(signal: AbortSignal): Promise<unknown>
   readSubagents?(payload: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<unknown>
@@ -35,6 +36,7 @@ export async function dispatchTerminalRequest(
   }
   if (method === 'host.describe') return reads.describeHost(signal)
   if (method === 'session.history' || method === 'subagent.history') return reads.readHistory(p, method.startsWith('subagent'), signal)
+  if (method === 'session.search') return reads.readSearch(p, signal)
   if (method === 'session.models') return reads.readModels(p, signal)
   if (method === 'workspace.list') return reads.readWorkspaces(signal)
   if (method.startsWith('session.')) {

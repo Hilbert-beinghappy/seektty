@@ -1,4 +1,4 @@
-/** Synthetic codecs mirroring the five published rc.2 descriptors; verified against the unchanged tarball. */
+/** Synthetic codecs mirroring the five published 0.4.0-rc.1 descriptors; verified against the unchanged tarball. */
 import { z } from 'zod'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type { HostFileMethod } from '../../src/client/host-file-controller.ts'
@@ -18,7 +18,7 @@ export function workspaceDescriptor(method: HostFileMethod): InvocationDescripto
     ...(method === 'changes' ? { mode: 'stream' as const } : {}), cancellation: { parameter: 'signal' },
     parameters: [
       { name: 'workspaceFileScope', wire: 'workspaceFileScopeId', source: 'lookup', lookup: 'workspaceFileScope', codec: { mode: 'strict', typeSymbol: '@deepseek-ai/dsh-session/types#SessionId', create: () => z.string() } },
-      { name: 'path', wire: 'path', source: 'json', codec: { mode: 'strict', typeSymbol: `${pkg}#workspaceFiles/${method}:path`, create: () => z.string() } },
+      { name: 'location', wire: 'location', source: 'json', codec: { mode: 'strict', typeSymbol: `${pkg}/types#WorkspaceLocation`, create: () => z.object({ host: z.object({ kind: z.literal('local') }), path: z.string() }) } },
       ...(method === 'read' ? [{ name: 'range', wire: 'range', source: 'json' as const, codec: { mode: 'strict' as const, typeSymbol: `${types}WorkspaceFileRange`, create: () => z.object({ offset: z.number().optional(), limit: z.number().optional() }) } }] : []),
       ...(method === 'readBytes' ? [{ name: 'options', wire: 'options', source: 'json' as const, codec: { mode: 'strict' as const, typeSymbol: `${types}WorkspaceByteReadOptions`, create: () => z.object({ range: z.object({ offset: z.number().optional(), length: z.number().optional() }).optional(), baseFile: z.string().optional() }) } }] : []),
     ], result: { mode: 'strict', typeSymbol: `${types}${resultNames[method]}`, create: () => schema,

@@ -12,7 +12,7 @@ export async function readNativeSubagentCatalog(ctx: Context, payload: unknown, 
   const service: unknown = ctx.get('subagents' as never)
   if (service === undefined || service === null) throw new Error('Native Subagent catalog service is unavailable')
   const list: unknown = Reflect.get(Object(service), 'listDescendants')
-  if (typeof list !== 'function') throw new Error('Native listDescendants Host method is unavailable (tested dsh 0.3.0-rc.5)')
+  if (typeof list !== 'function') throw new Error('Native listDescendants Host method is unavailable (tested dsh 0.4.0-rc.1)')
   const agents = ctx.get('agents')
   if (agents === undefined) throw new Error('Native Agent residency is unavailable')
   const parent = agents.get(SessionId(parentSessionId)), parentIdentity = identity(parent), serviceIdentity = identity(service)

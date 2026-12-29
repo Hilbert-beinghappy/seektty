@@ -1,4 +1,4 @@
-/** User-driven WAV transcription through the optional published dsh 0.3.0-rc.5 speech service. */
+/** User-driven WAV transcription through the optional published dsh 0.4.0-rc.1 speech service. */
 import { ui } from './locale.ts'
 import type { OptionalViewSource } from './optional-view-lifetime.ts'
 import { OptionalViewLifetime } from './optional-view-lifetime.ts'

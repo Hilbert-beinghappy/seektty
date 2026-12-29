@@ -8,7 +8,7 @@ import { OverlayQueue } from '../src/client/overlays.ts'
 import type { Component, OverlayHandle, TUI } from '@mariozechner/pi-tui'
 
 afterEach(() => setUiLocale('zh'))
-describe('published rc.5 experimental package presentation', () => {
+describe('published 0.4.0-rc.1 experimental package presentation', () => {
   it.each([
     ['@deepseek-ai/dsh-experimental-auto-review', true],
     ['@deepseek-ai/dsh-experimental-agent-team', true],
@@ -20,8 +20,8 @@ describe('published rc.5 experimental package presentation', () => {
   })
   it.each(['zh', 'en'] as const)('labels installed list and detail without changing package ids or invoking mutations (%s)', async locale => {
     setUiLocale(locale)
-    const plugin: TuiPluginEntry = { name: '@deepseek-ai/dsh-experimental-auto-review', version: '0.3.0-rc.5',
-      spec: '0.3.0-rc.5', source: 'npm', bundle: false, active: false, patchValid: false, scripts: [], diagnostics: [] }
+    const plugin: TuiPluginEntry = { name: '@deepseek-ai/dsh-experimental-auto-review', version: '0.4.0-rc.1',
+      spec: '0.4.0-rc.1', source: 'npm', bundle: false, active: false, patchValid: false, scripts: [], diagnostics: [] }
     let mounted: Component | undefined
     const overlays = new OverlayQueue({ showOverlay: (component: Component) => {
       mounted = component; return { hide: vi.fn() } as unknown as OverlayHandle

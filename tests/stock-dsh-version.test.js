@@ -44,7 +44,7 @@ describe('stock Host activation and service identity', () => {
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'package.json'), JSON.stringify({
         name, main: 'index.js',
-        dependencies: Object.fromEntries(dependencies.map(dep => [dep, '0.3.0-rc.5'])),
+        dependencies: Object.fromEntries(dependencies.map(dep => [dep, '0.4.0-rc.1'])),
       }))
       writeFileSync(join(dir, 'index.js'), '')
       return realpathSync(join(dir, 'index.js'))
@@ -78,7 +78,7 @@ describe('stock Host activation and service identity', () => {
 
 // Exercise the CLI preload and dependency resolution, including the distinction
 // between an absent optional package and one with an invalid installed entry.
-function installation(name, { section = 'optionalDependencies', installed, version = '0.3.0-rc.5' } = {}) {
+function installation(name, { section = 'optionalDependencies', installed, version = '0.4.0-rc.1' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'seektty-stock-closure-'))
   homes.push(root)
   const cli = join(root, 'bin.js')

@@ -111,7 +111,7 @@ it('real Context/Registry/Gateway foreign-method counterexample cannot reach a w
     expect(writes).toBe(0)
   } finally { controller.dispose(); await ctx.fiber.dispose() }
 })
-it('published rc.5 answer/attachWait descriptors retain exact Agent lookup, wire codecs and foreground stream lifetime', () => {
+it('published 0.4.0-rc.1 answer/attachWait descriptors retain exact Agent lookup, wire codecs and foreground stream lifetime', () => {
   expect(TYPERT_REMOTE.package).toBe('@deepseek-ai/dsh-user-questions')
   expect(TYPERT_REMOTE.descriptors.map(row => row.method)).toEqual(['answer', 'attachWait', 'holdTimeout', 'watchTimeout'])
   expect(descriptor).toMatchObject({ namespace: 'userQuestions', service: 'userQuestions', invocation: { kind: 'direct' }, scope: { context: 'agent', wire: 'agentId' } })
@@ -176,6 +176,7 @@ it('actual official question service + projection keeps steer queued until synth
     model: { current: unsupported, select: unsupported },
     inbox: { nextTurn: queued, nextStep: [], clear: unsupported, append: unsupported, prepend: unsupported, replace: unsupported, remove: unsupported, splice: unsupported },
     cancel: unsupported, whenIdle: unsupported, runMaintenance: unsupported, send: unsupported, followup: unsupported, inject: unsupported,
+    wake: () => {},
     steer: (message: UserMessage) => { queued.push(message) },
   }
   let current: Agent = caller

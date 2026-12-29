@@ -1,4 +1,4 @@
-/** Published rc.5 WorkspaceFiles/Gateway with a synthetic Session and disposable local workspace. */
+/** Published 0.4.0-rc.1 WorkspaceFiles/Gateway with a synthetic Session and disposable local workspace. */
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -17,6 +17,7 @@ export async function workspaceFilePublicHost(nodeModules, cwd) {
     get(id) { return id === 'synthetic-host-file-session' ? { header: { cwd: this.cwd } } : undefined }
   }
   const sessions = new Sessions()
+  ctx.provide('workingDirectory', { host: () => null })
   ctx.provide('connection', { createPeer: options => new Peer(ctx, options) })
   const policy = { workspaceRoot: cwd, resolve: ({ session }) => ({ workspaceRoot: policy.current ?? session.header.cwd }) }
   ctx.provide('sandboxPolicy', policy)

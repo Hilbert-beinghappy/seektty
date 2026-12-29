@@ -277,7 +277,7 @@ export class ProfilePluginManager {
    */
   ensureProfile(): boolean {
     if (existsSync(join(this.dir, 'package.json'))) return false
-    const template = PROFILE_TEMPLATES[this.profile]
+    const template = profileTemplate(this.profile)
     initProfile(this.dir, template?.bundles ?? DEFAULT_PROFILE_BUNDLES)
     return true
   }
@@ -554,7 +554,7 @@ export class ProfilePluginManager {
       ))
     }
     if (copyFrom === undefined) {
-      const template = PROFILE_TEMPLATES[name]
+      const template = profileTemplate(name)
       initProfile(target, convertedBundles(
         template?.bundles ?? DEFAULT_PROFILE_BUNDLES,
         options,
@@ -639,7 +639,7 @@ export class ProfilePluginManager {
     const initialized = existsSync(join(dir, 'package.json'))
     try {
       const manifest = initialized ? readProfileManifest(NAME, dir) : undefined
-      const bundles = [...manifest?.dsh?.profile?.bundles ?? PROFILE_TEMPLATES[name]?.bundles ?? []]
+      const bundles = [...manifest?.dsh?.profile?.bundles ?? profileTemplate(name)?.bundles ?? []]
       for (const bundle of bundles) resolveBundleDir(NAME, bundle, this.installAnchor, dir)
       return {
         name,
@@ -810,4 +810,10 @@ export class ProfilePluginManager {
     }
     return warnings
   }
+}
+
+function profileTemplate(name: string) {
+  return Object.hasOwn(PROFILE_TEMPLATES, name)
+    ? PROFILE_TEMPLATES[name as keyof typeof PROFILE_TEMPLATES]
+    : undefined
 }

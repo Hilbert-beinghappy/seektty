@@ -1,4 +1,4 @@
-/** Optional published speech descriptor admission: tested dsh 0.3.0-rc.5 only.
+/** Optional published speech descriptor admission: tested dsh 0.4.0-rc.1 only.
  * Uses the installed descriptor codecs and existing Gateway authentication.
  * No optional plugin dependency, credential, route or download protocol is added.
  */
@@ -24,7 +24,7 @@ function strictCodec(codec: InvocationDescriptor['result'], typeSymbol: string):
   return codec.mode === 'strict' && codec.typeSymbol === typeSymbol && typeof codec.create === 'function'
     && codec.decode === undefined && codec.encode === undefined
 }
-// dsh 0.3.0-rc.5 exposes codec fields through getters. Inspect the public
+// dsh 0.4.0-rc.1 exposes codec fields through getters. Inspect the public
 // invocation contract directly, without serializing runtime caches or docs.
 function matchesSpeechDescriptor(d: InvocationDescriptor, method: SpeechMethod): boolean {
   const expected = parameters[method]
@@ -54,7 +54,7 @@ export function createWavSpeechPort(ctx: Context, target: OptionalViewScope, cur
     if (!bound.ready || !scope.ready || !bound.sessionId || scope.sessionId !== bound.sessionId || scope.generation !== bound.generation) return 'Speech Session/connection changed; refresh'
     try {
       const descriptor = ctx.get('typert')?.local.get(`speech/${method}`)
-      if (!descriptor || !matchesSpeechDescriptor(descriptor, method)) return 'Published speech descriptor absent or incompatible (tested dsh 0.3.0-rc.5)'
+      if (!descriptor || !matchesSpeechDescriptor(descriptor, method)) return 'Published speech descriptor absent or incompatible (tested dsh 0.4.0-rc.1)'
       const receiver: unknown = ctx.get('speechController' as never)
       if (!receiver || typeof Reflect.get(Object(receiver), method) !== 'function'
         || typeof ctx.get('typertGateway')?.[method === 'follow' ? 'stream' : 'invoke'] !== 'function') return 'Native speech service/Gateway is not mounted'

@@ -1,6 +1,6 @@
 /**
  * pnpm 11.7.0 isolates package trees in v11/links. Two dependencies of
- * dsh 0.3.0-rc.5 rely on hoisting. Only retry those missing imports from
+ * dsh 0.4.0-rc.1 rely on hoisting. Only retry those missing imports from
  * their owning packages, preserving the Host's own modules and conditions.
  */
 import { readFileSync, realpathSync } from 'node:fs'
@@ -8,10 +8,10 @@ import { createRequire, registerHooks } from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const target = '0.3.0-rc.5'
+const target = '0.4.0-rc.1'
 const nativePrefix = 'node-addon-require-builtin-'
 const linkedSeektty = /\/v11\/links\/@\/seektty\/[^/]+\/[^/]+\/node_modules\/seektty\//iu
-const generated = /^@deepseek-ai\/(dsh-web|dsh-file-reference)\/0\.3\.0-rc\.5\/[^/]+\/node_modules\/@deepseek-ai\/\1\/lib\/typert\.(?:host|remote-client)\.js$/u
+const generated = /^@deepseek-ai\/(dsh-web|dsh-file-reference)\/0\.4\.0-rc\.1\/[^/]+\/node_modules\/@deepseek-ai\/\1\/lib\/typert\.(?:host|remote-client)\.js$/u
 
 // Keep the preload out of tools, pnpm and other programs started by dsh.
 const option = '--import=' + import.meta.url

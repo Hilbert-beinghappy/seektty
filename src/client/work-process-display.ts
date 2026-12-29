@@ -1,4 +1,4 @@
-/** Pure terminal presentation adapter, dsh-client-ui-chat 0.3.0-rc.5 defaults over the 0.2.0-rc.2 projection. No Host state or I/O. */
+/** Pure terminal presentation adapter, dsh-client-ui-chat 0.4.0-rc.1 defaults over the 0.2.0-rc.2 projection. No Host state or I/O. */
 import { TUI_BEHAVIOR_SETTINGS_NAMESPACE, type TuiBehaviorSettings, type TuiSettingsDocument, type TuiSettingsPathOp } from '../protocol.ts'
 export const WORK_PROCESS_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
 export type WorkProcessMode = typeof WORK_PROCESS_MODES[number]

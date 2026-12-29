@@ -8,7 +8,7 @@ const [stockInput, outputInput] = process.argv.slice(2)
 if (!stockInput || !outputInput) throw new Error('Usage: node scripts/prepare-optional-provider-fixture.mjs <verified-stock-node_modules> <new-isolated-output-dir>')
 const stock = resolve(stockInput), output = resolve(outputInput), modules = join(output, 'node_modules')
 if (existsSync(output)) throw new Error('Output must be a new directory; existing fixtures and user files are never overwritten')
-const version = '0.3.0-rc.5'
+const version = '0.4.0-rc.1'
 for (const dep of ['dsh', 'dsh-tools', 'dsh-scope']) {
   const pkg = JSON.parse(readFileSync(join(stock, '@deepseek-ai', dep, 'package.json'), 'utf8'))
   if (pkg.name !== `@deepseek-ai/${dep}` || pkg.version !== version) throw new Error(`Expected official ${dep}@${version}`)

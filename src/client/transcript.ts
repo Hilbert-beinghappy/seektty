@@ -34,7 +34,7 @@ import type {
   WorkflowRunChatData,
   WorkflowRunMemberData,
   WorkflowRunPhaseData,
-} from '@deepseek-ai/dsh-client-ui-workflow-run/projection'
+} from '../../vendor/ui-workflow-run/client/projection.js'
 import { producedForClosing } from './compat/deliverables-rc6.ts'
 import { translateUiText, ui } from './locale.ts'
 import {

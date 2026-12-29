@@ -1,5 +1,5 @@
 /**
- * pnpm 11.7.0 compatibility for dsh 0.3.0-rc.5.
+ * pnpm 11.7.0 compatibility for dsh 0.4.0-rc.1.
  * Keep a conservative install default for bare dsh users. Already installed
  * GVS Hosts use the boot adapter, without replacing global packages.
  */
@@ -7,11 +7,11 @@
 export const PNPM_GVS_CONFIG_ARG = '--config.enable-global-virtual-store=false'
 
 /** Exact Host range to which this compatibility adapter applies. */
-export const PNPM_GVS_DSH_RANGE = '0.3.0-rc.5'
+export const PNPM_GVS_DSH_RANGE = '0.4.0-rc.1'
 
 /** Host and pnpm versions used by the release acceptance gate. */
 export const PNPM_GVS_TESTED_WITH = Object.freeze({
-  dsh: '0.3.0-rc.5',
+  dsh: '0.4.0-rc.1',
   pnpm: '11.7.0',
 })
 

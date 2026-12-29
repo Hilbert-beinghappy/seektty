@@ -1,4 +1,4 @@
-/** Exact published dsh-api-workspace-files 0.3.0-rc.5 contracts over the existing Gateway. */
+/** Exact published dsh-api-workspace-files 0.4.0-rc.1 contracts over the existing Gateway. */
 import type { InvocationDescriptor, TypertCodec, TypertLocalRegistry, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { TerminalGateway } from './terminal-peer.ts'
@@ -21,7 +21,7 @@ export function nativeWorkspaceFileDescriptor(descriptor: InvocationDescriptor |
     || descriptor.cancellation?.parameter !== 'signal') return false
   const fields = [
     ['workspaceFileScope', 'workspaceFileScopeId', 'lookup', 'workspaceFileScope', '@deepseek-ai/dsh-session/types#SessionId'],
-    ['path', 'path', 'json', undefined, `${packageName}#workspaceFiles/${method}:path`],
+    ['location', 'location', 'json', undefined, `${symbols}WorkspaceLocation`],
     ...(method === 'read' ? [['range', 'range', 'json', undefined, `${symbols}WorkspaceFileRange`]] : []),
     ...(method === 'readBytes' ? [['options', 'options', 'json', undefined, `${symbols}WorkspaceByteReadOptions`]] : []),
   ] as const
@@ -35,7 +35,8 @@ export function nativeWorkspaceFileDescriptor(descriptor: InvocationDescriptor |
     for (const parameter of descriptor.parameters) {
       if (parameter.codec.mode !== 'strict') return false
       const schema = parameter.codec.create()
-      schema.parse(parameter.name === 'range' || parameter.name === 'options' ? {} : 'synthetic-file')
+      schema.parse(parameter.name === 'location' ? { host: { kind: 'local' }, path: '/synthetic-file' }
+        : parameter.name === 'range' || parameter.name === 'options' ? {} : 'synthetic-file')
       for (const invalid of [undefined, null, 1, false]) { try { schema.parse(invalid); return false } catch { /* strict rejection */ } }
       const nestedInvalid = parameter.name === 'range' ? [{ offset: false }, { limit: 'all' }]
         : parameter.name === 'options' ? [{ baseFile: false }, { range: 'all' }, { range: { offset: false } }, { range: { length: 'all' } }] : []
@@ -74,10 +75,10 @@ export function createWorkspaceFileAdapter(options: WorkspaceFileAdapterOptions)
     const authorization = options.authorize(method, sessionId)
     if (authorization?.available !== true) return { available: false, reason: authorization?.reason ?? 'Host file permission is not confirmed' }
     const descriptor = options.local()?.get(`workspaceFiles/${method}`)
-    if (!nativeWorkspaceFileDescriptor(descriptor, method)) return { available: false, reason: `Official rc.5 workspaceFiles/${method} descriptor is absent or unknown` }
+    if (!nativeWorkspaceFileDescriptor(descriptor, method)) return { available: false, reason: `Official 0.4.0-rc.1 workspaceFiles/${method} descriptor is absent or unknown` }
     const service = options.service('workspaceFiles')
     if (service === null || typeof service !== 'object' || typeof Reflect.get(service, method) !== 'function') {
-      return { available: false, reason: `Official rc.5 workspaceFiles/${method} descriptor/service is absent or unknown` }
+      return { available: false, reason: `Official 0.4.0-rc.1 workspaceFiles/${method} descriptor/service is absent or unknown` }
     }
     try { containedHostPath('', options.workspaceRoot(sessionId)) } catch (error) { return { available: false, reason: error instanceof Error ? error.message : String(error) } }
     if (method === 'read' || method === 'readBytes' || method === 'changes') {
@@ -109,7 +110,8 @@ export function createWorkspaceFileAdapter(options: WorkspaceFileAdapterOptions)
         require(method, sessionId, signal)
         if (options.workspaceRoot(sessionId) !== root) throw new Error('Host workspace changed during canonical file stat')
       }
-      const value = await options.gateway.invoke({ namespace: 'workspaceFiles', method, args: { workspaceFileScopeId: sessionId, ...args, path }, ...(signal === undefined ? {} : { signal }) })
+      const { path: _path, ...parameters } = args
+      const value = await options.gateway.invoke({ namespace: 'workspaceFiles', method, args: { workspaceFileScopeId: sessionId, ...parameters, location: { host: { kind: 'local' }, path } }, ...(signal === undefined ? {} : { signal }) })
       require(method, sessionId, signal)
       if (options.workspaceRoot(sessionId) !== root) throw new Error('Host Session workspace changed during file read')
       const descriptor = options.local()?.get(`workspaceFiles/${method}`)
@@ -137,7 +139,7 @@ export function createWorkspaceFileAdapter(options: WorkspaceFileAdapterOptions)
       if (!identity.ok) throw identity.error
       require('changes', sessionId, signal)
       if (options.workspaceRoot(sessionId) !== root) throw new Error('Host workspace changed while resolving observation target')
-      const stream = await options.gateway.stream({ namespace: 'workspaceFiles', method: 'changes', args: { workspaceFileScopeId: sessionId, path: identity.value.absolutePath }, signal })
+      const stream = await options.gateway.stream({ namespace: 'workspaceFiles', method: 'changes', args: { workspaceFileScopeId: sessionId, location: { host: { kind: 'local' }, path: identity.value.absolutePath } }, signal })
       const dispose = () => { if ('dispose' in stream && typeof stream.dispose === 'function') return stream.dispose() }
       try { require('changes', sessionId, signal); if (options.workspaceRoot(sessionId) !== root) throw new Error('Host workspace changed while opening observation') }
       catch (error) {

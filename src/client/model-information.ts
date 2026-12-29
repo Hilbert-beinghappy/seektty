@@ -1,4 +1,4 @@
-/** Model metadata presentation for published dsh 0.3.0-rc.5; missing facts remain unknown. */
+/** Model metadata presentation for published dsh 0.4.0-rc.1; missing facts remain unknown. */
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm/types'

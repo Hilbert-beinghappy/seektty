@@ -1,4 +1,4 @@
-/** Unmodified published rc.5 plugin and approval service, in-memory sessions and an inert LLM;
+/** Unmodified published 0.4.0-rc.1 plugin and approval service, in-memory sessions and an inert LLM;
  * no files, credentials, network or execution of the requested tool body.
  */
 import { createRequire } from 'node:module'
@@ -25,7 +25,12 @@ export async function officialAutoReviewFixture(stockNodeModules, interactions) 
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
     const reviews = []
-    ctx.provide('llm', { stream: options => { reviews.push(options); return stream(options) } })
+    ctx.provide('llm', {
+      prepareCall: async config => ({
+        config,
+        stream: options => { reviews.push(options); return stream(options) },
+      }),
+    })
     const presets = new WeakMap()
     let registered = false
     ctx.provide('permissionPresets', {

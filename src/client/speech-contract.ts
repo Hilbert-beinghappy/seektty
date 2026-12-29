@@ -1,4 +1,4 @@
-/** Narrow adapter contract verified against published dsh 0.3.0-rc.5 speech Remote. */
+/** Narrow adapter contract verified against published dsh 0.4.0-rc.1 speech Remote. */
 export type SpeechMethod = 'catalog' | 'configure' | 'follow' | 'prepare' | 'cancelPreparation' | 'transcribe'
 export interface SpeechPreparation {
   readonly phase: 'unprepared' | 'unavailable' | 'ready' | 'standby' | 'cancelled' | 'downloading' | 'checking' | 'loading' | 'waking' | 'cancelling' | 'failed'

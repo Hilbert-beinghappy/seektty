@@ -29,9 +29,9 @@ describe('explicit optional published-provider compositions', () => {
     const manifest = JSON.parse(readFileSync(new URL(`../optional/${name}/package.json`, import.meta.url), 'utf8')) as { name: string; private: boolean; dsh: { bundle: { patch: string }; compatibility: { minimum: string; tested: string } }; peerDependencies: Record<string, string>; dependencies: Record<string, string>; files: string[] }
     expect(manifest.name).toBe(`seektty-${name}`); expect(manifest.private).toBe(true)
     expect(manifest.dsh.bundle.patch).toBe('./cordis.patch.yml'); expect(manifest.files).toEqual(['cordis.patch.yml'])
-    expect(manifest.dsh.compatibility).toEqual({ minimum: '0.3.0-rc.5', tested: '0.3.0-rc.5' })
-    expect(manifest.peerDependencies).toEqual({ '@deepseek-ai/dsh-tools': '0.3.0-rc.5' })
-    expect(Object.values(manifest.dependencies)).toEqual(['0.3.0-rc.5', '0.3.0-rc.5'])
+    expect(manifest.dsh.compatibility).toEqual({ minimum: '0.4.0-rc.1', tested: '0.4.0-rc.1' })
+    expect(manifest.peerDependencies).toEqual({ '@deepseek-ai/dsh-tools': '0.4.0-rc.1' })
+    expect(Object.values(manifest.dependencies)).toEqual(['0.4.0-rc.1', '0.4.0-rc.1'])
     expect(readFileSync(new URL(`../optional/${name}/cordis.patch.yml`, import.meta.url), 'utf8')).toBe(readFileSync(new URL(`../optional/${name}.patch.yml`, import.meta.url), 'utf8'))
   })
 })

@@ -12,7 +12,7 @@ const nativeName = name => name === '@deepseek-ai/dsh' || name.startsWith('@deep
 // npm omits these optional packages according to their published "os" fields.
 // dsh-cua-windows also ships on Linux. Re-audit both rules when changing dsh.
 function excludedByPlatform(name, version) {
-  if (version !== '0.3.0-rc.5') return false
+  if (version !== '0.4.0-rc.1') return false
   if (name === '@deepseek-ai/dsh-cua-macos') return process.platform !== 'darwin'
   if (name === '@deepseek-ai/dsh-cua-windows') return !['linux', 'win32'].includes(process.platform)
   return false

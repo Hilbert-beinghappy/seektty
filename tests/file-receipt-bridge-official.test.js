@@ -10,7 +10,7 @@ import { FileAttachmentController, referencePromptText } from '../src/client/fil
 
 const stock = process.env.SEEKTTY_OFFICIAL_NODE_MODULES
 // Explicit official fixture path prevents probing arbitrary user Profiles or accounts.
-describe.skipIf(!stock)('published rc.5 receipt service → Host bridge → controller → native prompt', () => {
+describe.skipIf(!stock)('published 0.4.0-rc.1 receipt service → Host bridge → controller → native prompt', () => {
   let root, host
   const budget = { maxFileBytes: 8, maxTotalBytes: 16, maxFiles: 3 }
   beforeEach(async () => {

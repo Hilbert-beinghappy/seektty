@@ -28,7 +28,7 @@ function fixture(timeout = 100) {
     scope: () => scope! }
 }
 
-describe('published file receipt Host port (dsh 0.3.0-rc.5)', () => {
+describe('published file receipt Host port (dsh 0.4.0-rc.1)', () => {
   it('uses the exact official namespace/wire arguments and wraps decoded business values', async () => {
     const f = fixture()
     expect(f.port.gate('upload')).toEqual({ available: true })

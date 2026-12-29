@@ -1,4 +1,4 @@
-/** Same-process 0.3.0-rc.5 Files composition, scoped to an exact ordinary live Agent. */
+/** Same-process 0.4.0-rc.1 Files composition, scoped to an exact ordinary live Agent. */
 import { symbols, type Context } from '@deepseek-ai/cordis'
 import { terminalPeer } from './terminal-peer.ts'
 import { AttachmentStore } from '@deepseek-ai/dsh-attachment'

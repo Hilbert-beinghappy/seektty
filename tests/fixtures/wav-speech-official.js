@@ -1,4 +1,4 @@
-/** Actual dsh 0.3.0-rc.5 registry/Gateway/speech controller and provider registry.
+/** Actual dsh 0.4.0-rc.1 registry/Gateway/speech controller and provider registry.
  * Recognizer and Connection admission are inert fixture seams: no model, microphone or download.
  */
 import { createRequire } from 'node:module'

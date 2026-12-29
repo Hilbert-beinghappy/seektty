@@ -60,7 +60,7 @@ describe('published descriptor identity and Host gate', () => {
     const f = fixture()
     await expect(f.files.read(owner, 'file', { offset: 1 }, signal())).resolves.toMatchObject({ ok: true, value: { text: 'native' } })
     expect(f.invoke.mock.calls[0]?.[0].method).toBe('stat')
-    expect(f.invoke.mock.calls.at(-1)?.[0]).toMatchObject({ namespace: 'workspaceFiles', method: 'read', args: { workspaceFileScopeId: owner, path: '/synthetic/work/file', range: { offset: 1 } } })
+    expect(f.invoke.mock.calls.at(-1)?.[0]).toMatchObject({ namespace: 'workspaceFiles', method: 'read', args: { workspaceFileScopeId: owner, location: { host: { kind: 'local' }, path: '/synthetic/work/file' }, range: { offset: 1 } } })
     f.invoke.mockImplementationOnce(async () => { f.authorize(undefined); return { absolutePath: '/synthetic/work/file', version: 'v', text: 'late', offset: 1, lines: 1, eof: true } })
     await expect(f.files.read(owner, 'file', {}, signal())).rejects.toThrow('permission')
   })
@@ -112,7 +112,7 @@ it('real official Gateway foreign-service counterexample stays rejected before h
   const adapter = createWorkspaceFileAdapter({ gateway, local: () => registry.local, service: key => key === 'unrelatedFileService' ? alien : undefined, authorize: () => ({ available: true }), workspaceRoot: () => '/synthetic/work' })
   try {
     const { nativePeer } = await import('./helpers/native-peer.ts')
-    const control = await gateway.invoke({ peer: nativePeer(ctx), namespace: 'workspaceFiles', method: 'read', args: { workspaceFileScopeId: owner, path: '/synthetic/work/file', range: {} }, signal: signal() })
+    const control = await gateway.invoke({ peer: nativePeer(ctx), namespace: 'workspaceFiles', method: 'read', args: { workspaceFileScopeId: owner, location: { host: { kind: 'local' }, path: '/synthetic/work/file' }, range: {} }, signal: signal() })
     expect(control).toMatchObject({ text: 'foreign' }); expect(calls).toBe(1); calls = 0
     const dispatch = vi.spyOn(gateway, 'invoke')
     await expect(adapter.files.read(owner, 'file', {}, signal())).rejects.toThrow('descriptor')

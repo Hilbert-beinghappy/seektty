@@ -1,4 +1,4 @@
-> **源码适配版** 当前已测 Host 是官方 `0.3.0-rc.5`。请按下方源码构建步骤安装。npm 已发布的 SeekTTY `1.3.0` 仍配套 `0.2.0-rc.2`，详见[发布说明](docs/release-v1.3.0.md)和[发布验证](docs/release-v1.3.0-verification.md)。
+> **源码适配版** 当前已测 Host 是官方 `0.4.0-rc.1`。请按下方源码构建步骤安装。npm 已发布的 SeekTTY `1.3.0` 仍配套 `0.2.0-rc.2`，详见[发布说明](docs/release-v1.3.0.md)和[发布验证](docs/release-v1.3.0-verification.md)。
 
 <div align="center">
 
@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/Hilbert-beinghappy/seektty/releases"><img src="https://img.shields.io/badge/Version-1.3.0-orange" alt="Version 1.3.0"></a>
-  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.5-5B5BD6" alt="DeepSeek Harness 0.3.0-rc.5">
+  <img src="https://img.shields.io/badge/DeepSeek%20Harness-0.4.0--rc.1-5B5BD6" alt="DeepSeek Harness 0.4.0-rc.1">
   <img src="https://img.shields.io/badge/Node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-339933?logo=nodedotjs&logoColor=white" alt="Node.js ^24.22.3 || >=26.13.1">
   <a href="https://github.com/Hilbert-beinghappy/seektty/actions"><img src="https://github.com/Hilbert-beinghappy/seektty/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow" alt="MIT License"></a>
@@ -47,7 +47,7 @@
 请使用 Node.js `^24.22.3` 或 `>=26.13.1` 和 pnpm `11.7.0`，从仓库根目录构建并安装本地 SeekTTY 包。
 
 ```sh
-pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.3.0-rc.5
+pnpm add --global --config.enable-global-virtual-store=false @deepseek-ai/dsh@0.4.0-rc.1
 pnpm install --frozen-lockfile
 pnpm run build
 pnpm pack
@@ -179,7 +179,7 @@ SeekTTY 从当前 Harness Profile 动态读取这些目录。暂不支持的可�
 
 **定位等待你操作的子 Agent。** 输入 `/subagents` 打开代理树。即使任务在屏幕外，也能看到待审批、待回答或待审计划的提示。焦点在代理树上时，按 `F8` 或点击「定位待处理」，即可按发现顺序逐个选中任务并展开对应分支。按 `Enter` 才会打开会话。待处理请求清空后，按钮自动消失。提示仅覆盖代理树已发现且宿主明确报告请求的任务，不会主动加载尚未浏览的分支。
 
-权限切换使用原生 Host 命令及其执行结果。成功后菜单关闭，失败时在菜单内保留错误供重试；完全访问与未知风险预设仍需确认，切换会话后必须重新选择权限。命令适配器使用已测 dsh `0.3.0-rc.5` 契约；遇到未知契约直接拒绝，不换参数重试可能已经执行的命令。
+权限切换使用原生 Host 命令及其执行结果。成功后菜单关闭，失败时在菜单内保留错误供重试；完全访问与未知风险预设仍需确认，切换会话后必须重新选择权限。命令适配器使用已测 dsh `0.4.0-rc.1` 契约；遇到未知契约直接拒绝，不换参数重试可能已经执行的命令。
 
 ## 首次配置 API Key
 
@@ -426,7 +426,7 @@ dsh plugin --profile tui remove --config.enable-global-virtual-store=false seekt
 pnpm remove --global --config.enable-global-virtual-store=false seektty
 ```
 
-## 可选原生功能（Harness 0.3.0-rc.5）
+## 可选原生功能（Harness 0.4.0-rc.1）
 
 包内的 `optional/` 目录提供 `creator`、`browser-playwright-mcp`、
 `browser-chrome-devtools-mcp`、`browser-stagehand-native`、`computer-cua-mcp`
@@ -437,7 +437,7 @@ Browser 或 Computer 后端；Stagehand 需要自己的受支持模型和密钥�
 浏览器应用的安装与系统权限由对应应用负责。取消操作不能撤销已经完成的系统动作。
 
 使用 WAV 转写前，需要明确安装并启用官方
-`@deepseek-ai/dsh-experimental-voice-input-bundle@0.3.0-rc.5`，然后执行
+`@deepseek-ai/dsh-experimental-voice-input-bundle@0.4.0-rc.1`，然后执行
 `/speech wav`。终端接受 16 kHz 单声道 PCM16 WAV，上限为 4 MiB／120 秒，
 Host 限制更小时遵循更小的限制。模型准备和文字插入都需要确认。转写替换
 原先捕获的输入选区，支持撤销，不会自动发送消息。这个入口只接收 WAV 文件，
@@ -454,14 +454,14 @@ Session 操作和草稿输入活动。这是终端接口，不会自动加载 We
 
 ## 兼容与验证
 
-源码版的变更和验收范围见 [0.3 适配记录](docs/dsh-0.3.0-rc.5-adaptation.md)。已发布版本的验证结果见 [0.2 适配记录](docs/dsh-0.2.0-rc.2-adaptation.md)。
+源码版的变更和验收范围见 [0.4 适配记录](docs/dsh-0.4.0-rc.1-adaptation.md)。已发布版本的验证结果见 [0.2 适配记录](docs/dsh-0.2.0-rc.2-adaptation.md)。
 
 | 边界 | 版本 |
 | --- | --- |
 | Node.js | `^24.22.3` 或 `>=26.13.1` |
-| 声明的最低 Harness Host | `0.3.0-rc.5` |
-| 当前已测 Harness Host | `0.3.0-rc.5` |
-| pnpm 11 布局适配器 | pnpm `11.7.0`；dsh `0.3.0-rc.5`；兼容已安装的 GVS，按命令选择安装布局 |
+| 声明的最低 Harness Host | `0.4.0-rc.1` |
+| 当前已测 Harness Host | `0.4.0-rc.1` |
+| pnpm 11 布局适配器 | pnpm `11.7.0`；dsh `0.4.0-rc.1`；兼容已安装的 GVS，按命令选择安装布局 |
 | 最近一次联合验收的 Clarify Release 组合 | dsh `0.1.0-rc.8` + SeekTTY `1.2.0` + Auxiliary Runtime `0.1.0` + Clarify `0.2.1` |
 | 当前 Release | SeekTTY `1.3.0` + 官方 dsh `0.2.0-rc.2`；原生终端工作流、文件与输入扩展、可选功能组合 |
 
@@ -469,9 +469,9 @@ Session 操作和草稿输入活动。这是终端接口，不会自动加载 We
 
 ### pnpm 11 Global Virtual Store 兼容
 
-pnpm 11.7.0 将 Harness 安装在 `store/v11/links` 下时，请使用本地构建的 `deepseek` 启动。对官方 `0.3.0-rc.5`，启动器会从对应的依赖包解析原生组件和两个自动生成的接口所需的校验库，无需重装已有的 Harness 或修改 pnpm 全局设置。
+pnpm 11.7.0 将 Harness 安装在 `store/v11/links` 下时，请使用本地构建的 `deepseek` 启动。对官方 `0.4.0-rc.1`，启动器会从对应的依赖包解析原生组件和两个自动生成的接口所需的校验库，无需重装已有的 Harness 或修改 pnpm 全局设置。
 
-直接执行 `dsh --profile tui` 时，官方程序会先加载依赖，再加载插件，无法自动使用启动器的适配。需要这个入口时请保留上方的单次安装参数。SeekTTY 尊重显式指定的布局，未指定时仍对包的安装和更新使用 `--config.enable-global-virtual-store=false`。详见 [GVS 启动与验证说明](docs/dsh-0.3.0-rc.5-adaptation.md#pnpm-11)。
+直接执行 `dsh --profile tui` 时，官方程序会先加载依赖，再加载插件，无法自动使用启动器的适配。需要这个入口时请保留上方的单次安装参数。SeekTTY 尊重显式指定的布局，未指定时仍对包的安装和更新使用 `--config.enable-global-virtual-store=false`。详见 [GVS 启动与验证说明](docs/dsh-0.4.0-rc.1-adaptation.md#pnpm-11)。
 
 [1.3.0 验证记录](docs/release-v1.3.0-verification.md)列明当前包与本次发布验证。[1.2.6 记录](docs/release-v1.2.6-verification.md)及此前 Clarify、Vision-Exp 等观察保留为历史证据。自动 CI 与 PTY 检查不代替真实 GUI 终端鼠标和剪贴板人工验收。
 

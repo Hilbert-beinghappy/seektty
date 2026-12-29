@@ -1,4 +1,4 @@
-/** In-process terminal answerer for native dsh 0.3.0-rc.5 waterfalls. */
+/** In-process terminal answerer for native dsh 0.4.0-rc.1 waterfalls. */
 import { randomUUID } from 'node:crypto'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import type { AskUserQuestionAnswer, AskUserQuestionRequestEvent } from '@deepseek-ai/dsh-user-questions/types'
